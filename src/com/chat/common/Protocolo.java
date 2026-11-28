@@ -48,13 +48,46 @@ public final class Protocolo {
     /** Tipo de evento: EVENTO|ESTADO|usuario|1 (conectado) o 0 (desconectado) */
     public static final String ESTADO = "ESTADO";
 
-    // ---------------- Equipo 2: chats y amistades (borrador, que lo ajusten) ----------------
-    /** MENSAJE|origen|destino|tipo|texto   (tipo = TEMPORAL o AMIGO) */
+    // ---------------- Equipo 2: chats y amistades ----------------
+    // (la tabla completa de peticiones y respuestas esta en bd/LEEME-CHATS.txt)
+
+    /**
+     * MENSAJE|origen|destino|tipo|texto   (tipo = TEMPORAL o AMIGO)
+     *   -> OK|MENSAJE|destino|tipo|texto
+     *   -> ERROR|MENSAJE|motivo|destino|tipo   (destino y tipo para saber que chat avisar)
+     * Al destinatario le llega MENSAJE|origen|destino|tipo|texto
+     */
     public static final String MENSAJE = "MENSAJE";
+    /** AMISTAD_SOLICITAR|usuario|destino */
     public static final String AMISTAD_SOLICITAR = "AMISTAD_SOLICITAR";
+    /** AMISTAD_RESPONDER|usuario|solicitante|ACEPTA o RECHAZA */
     public static final String AMISTAD_RESPONDER = "AMISTAD_RESPONDER";
+    /** AMISTAD_CANCELAR|usuario|destino   (retira una solicitud que yo envie) */
+    public static final String AMISTAD_CANCELAR = "AMISTAD_CANCELAR";
+    /** AMISTAD_ELIMINAR|usuario|amigo   (deja de ser amigo y borra el historial) */
     public static final String AMISTAD_ELIMINAR = "AMISTAD_ELIMINAR";
+    /** HISTORIAL_AMIGO|usuario|amigo -> OK|HISTORIAL_AMIGO|amigo|emisor|texto|hora|emisor|texto|hora... */
     public static final String HISTORIAL_AMIGO = "HISTORIAL_AMIGO";
+    /** AMIGO_LEIDO|usuario|amigo   (marca como leidos los mensajes de ese amigo) */
+    public static final String AMIGO_LEIDO = "AMIGO_LEIDO";
+    /** AMIGOS_LISTA|usuario -> OK|AMIGOS_LISTA|ana:1,beto:0 */
+    public static final String AMIGOS_LISTA = "AMIGOS_LISTA";
+    /** AMISTAD_SOLICITUDES|usuario -> OK|AMISTAD_SOLICITUDES|ana|beto  (las que me enviaron) */
+    public static final String AMISTAD_SOLICITUDES = "AMISTAD_SOLICITUDES";
+    /** AMISTAD_ENVIADAS|usuario -> OK|AMISTAD_ENVIADAS|ana|beto  (las que yo envie y siguen pendientes) */
+    public static final String AMISTAD_ENVIADAS = "AMISTAD_ENVIADAS";
+    /** PENDIENTES_AMIGO|usuario -> OK|PENDIENTES_AMIGO|ana:2,beto:1  (mensajes sin leer) */
+    public static final String PENDIENTES_AMIGO = "PENDIENTES_AMIGO";
+
+    // Eventos de amistad (EVENTO|TIPO|usuario)
+    public static final String AMISTAD_SOLICITUD = "AMISTAD_SOLICITUD";
+    public static final String AMISTAD_ACEPTADA = "AMISTAD_ACEPTADA";
+    public static final String AMISTAD_RECHAZADA = "AMISTAD_RECHAZADA";
+    public static final String AMISTAD_CANCELADA = "AMISTAD_CANCELADA";
+    public static final String AMISTAD_ELIMINADA = "AMISTAD_ELIMINADA";
+
+    /** Largo maximo de un mensaje (cliente y servidor validan lo mismo). */
+    public static final int MAX_MENSAJE = 500;
 
     // ---------------- Equipo 3: grupos (borrador, que lo ajusten) ----------------
     public static final String GRUPO_CREAR = "GRUPO_CREAR";

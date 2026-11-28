@@ -9,3 +9,6 @@ target/
 # Sistema operativo
 .DS_Store
 Thumbs.db
+
+# Configuracion local de MySQL de cada quien (contrasena personal)
+conexion-local.properties

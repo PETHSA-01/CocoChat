@@ -130,6 +130,62 @@ public class Despachador {
                             + " (tipo " + p.getCampo(2) + ")";
                 }
                 break;
+            case Protocolo.AMISTAD_SOLICITAR:
+                if (p.tieneCampos(2)) {
+                    return "Recibi una solicitud de amistad de " + p.getCampo(0)
+                            + " para " + p.getCampo(1);
+                }
+                break;
+            case Protocolo.AMISTAD_RESPONDER:
+                if (p.tieneCampos(3)) {
+                    return "Recibi respuesta de amistad de " + p.getCampo(0)
+                            + " a " + p.getCampo(1) + ": " + p.getCampo(2);
+                }
+                break;
+            case Protocolo.AMISTAD_ELIMINAR:
+                if (p.tieneCampos(2)) {
+                    return "Recibi una peticion de " + p.getCampo(0)
+                            + " para eliminar de amigos a " + p.getCampo(1) + " y borrar su historial";
+                }
+                break;
+            case Protocolo.HISTORIAL_AMIGO:
+                if (p.tieneCampos(2)) {
+                    return "Recibi una peticion de " + p.getCampo(0)
+                            + " para cargar historial de chat con " + p.getCampo(1);
+                }
+                break;
+            case Protocolo.AMIGOS_LISTA:
+                if (p.tieneCampos(1)) {
+                    return "Recibi una peticion de lista de amigos de " + p.getCampo(0);
+                }
+                break;
+            case Protocolo.AMISTAD_SOLICITUDES:
+                if (p.tieneCampos(1)) {
+                    return "Recibi una peticion de solicitudes de amistad de " + p.getCampo(0);
+                }
+                break;
+            case Protocolo.PENDIENTES_AMIGO:
+                if (p.tieneCampos(1)) {
+                    return "Recibi una peticion de mensajes pendientes de " + p.getCampo(0);
+                }
+                break;
+            case Protocolo.AMISTAD_CANCELAR:
+                if (p.tieneCampos(2)) {
+                    return "Recibi una peticion de " + p.getCampo(0)
+                            + " para cancelar su solicitud de amistad a " + p.getCampo(1);
+                }
+                break;
+            case Protocolo.AMISTAD_ENVIADAS:
+                if (p.tieneCampos(1)) {
+                    return "Recibi una peticion de solicitudes enviadas de " + p.getCampo(0);
+                }
+                break;
+            case Protocolo.AMIGO_LEIDO:
+                if (p.tieneCampos(2)) {
+                    return "Recibi aviso de " + p.getCampo(0)
+                            + " de que leyo los mensajes de " + p.getCampo(1);
+                }
+                break;
             default:
                 break;
         }

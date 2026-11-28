@@ -31,11 +31,34 @@ public final class ConexionBD {
     }
 
     // ---------------- Configuracion (la de XAMPP por defecto) ----------------
-    public static final String HOST = "localhost";
-    public static final int PUERTO = 3306;
+    // Si en la carpeta del proyecto existe el archivo "conexion-local.properties"
+    // (NO se sube a GitHub, esta en .gitignore) sus valores reemplazan a los de abajo.
+    // Sirve para que cada quien use su propio usuario/contrasena de MySQL sin tocar
+    // este codigo. Ejemplo del archivo:
+    //     usuario=root
+    //     contrasena=miClave
+    //     host=localhost
+    //     puerto=3306
+    private static final java.util.Properties LOCAL = cargarLocal();
+
+    public static final String HOST = LOCAL.getProperty("host", "localhost");
+    public static final int PUERTO = Integer.parseInt(LOCAL.getProperty("puerto", "3306").trim());
     public static final String BASE = "cocochat";
-    public static final String USUARIO = "root";
-    public static final String CONTRASENA = "";
+    public static final String USUARIO = LOCAL.getProperty("usuario", "root");
+    public static final String CONTRASENA = LOCAL.getProperty("contrasena", "");
+
+    private static java.util.Properties cargarLocal() {
+        java.util.Properties p = new java.util.Properties();
+        java.io.File archivo = new java.io.File("conexion-local.properties");
+        if (archivo.isFile()) {
+            try (java.io.InputStream in = new java.io.FileInputStream(archivo)) {
+                p.load(new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8));
+            } catch (java.io.IOException | RuntimeException e) {
+                System.err.println("No se pudo leer conexion-local.properties: " + e.getMessage());
+            }
+        }
+        return p;
+    }
 
     private static final String OPCIONES =
             "?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8";
@@ -70,6 +93,8 @@ public final class ConexionBD {
             }
             try (Connection con = obtener(); Statement st = con.createStatement()) {
                 st.executeUpdate(UsuarioDAO.SQL_CREAR_TABLA);
+                st.executeUpdate(ChatDAO.SQL_CREAR_TABLA_AMISTADES);
+                st.executeUpdate(ChatDAO.SQL_CREAR_TABLA_MENSAJES);
             }
             log.registrar("Base de datos '" + BASE + "' lista en " + HOST + ":" + PUERTO);
             return true;
