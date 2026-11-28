@@ -1,0 +1,836 @@
+package com.chat.cliente;
+
+import com.chat.common.Peticion;
+import com.chat.common.Protocolo;
+import com.chat.common.Usuario;
+import java.io.IOException;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import javax.swing.SwingUtilities;
+
+/**
+ * Controlador compartido del cliente: mantiene UNA sola ConexionServidor,
+ * guarda las listas de usuarios, amigos, solicitudes y chats temporales, y
+ * reenvia cada respuesta/evento a la ventana activa en el hilo de Swing.
+ *
+ * EQUIPO 2:
+ *  - Los chats TEMPORALES solo viven aqui, en memoria. Se borran cuando el otro
+ *    usuario sale (EVENTO|ESTADO|x|0) o cuando yo cierro sesion.
+ *  - Los chats de AMIGOS se piden al servidor (HISTORIAL_AMIGO) cada vez que se
+ *    abren, porque viven en la base de datos.
+ */
+public class ControladorCliente implements ConexionServidor.Escucha {
+
+    /** Interfaz que implementan las pantallas para recibir avisos del servidor. */
+    public interface ObservadorVista {
+        default void alLoginExitoso(String usuario) {}
+        default void alErrorLogin(String motivo, int intentosRestantes) {}
+        default void alRegistroExitoso(String usuario) {}
+        default void alErrorRegistro(String motivo) {}
+        default void alPreguntaRecuperacion(String pregunta) {}
+        default void alContrasenaRecuperada(String contrasena) {}
+        default void alErrorRecuperacion(String motivo) {}
+        default void alActualizarListas() {}
+        default void alNotificacion(String titulo, String mensaje, boolean esError) {}
+        /** Se perdio la conexion con el servidor estando dentro del sistema. */
+        default void alSesionPerdida(String motivo) {
+            alNotificacion("Conexion perdida", motivo, true);
+        }
+    }
+
+    /** Interfaz para que una ventana de chat reciba mensajes y cambios en vivo. */
+    public interface ObservadorChat {
+        void alAgregarLinea(String linea);
+        void alCambiarEstado(boolean enLinea);
+        void alChatTemporalCerrado(String motivo);
+        void alAmistadEliminada(String motivo);
+        void alErrorMensaje(String motivo);
+        void alCargarHistorial(List<String> lineas);
+        /** Cerre sesion o se cayo el servidor: la ventana debe cerrarse. motivo puede ser null. */
+        default void alSesionTerminada(String motivo) {}
+        /** Ya habia una ventana de este chat: se trae al frente en lugar de abrir otra. */
+        default void alTraerAlFrente() {}
+    }
+
+    private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("dd/MM HH:mm");
+
+    private static final ControladorCliente INSTANCIA = new ControladorCliente();
+
+    public static ControladorCliente getInstancia() {
+        return INSTANCIA;
+    }
+
+    private final ConexionServidor conexion = new ConexionServidor();
+    private String host = "localhost";
+    private int puerto = 5000;
+
+    private String usuarioActual;
+    private ObservadorVista observadorVista;
+    private boolean avisoInicialMostrado;
+
+    private final List<Usuario> todosUsuarios = new ArrayList<>();
+    private final List<Usuario> amigos = new ArrayList<>();
+    private final List<String> solicitudesRecibidas = new ArrayList<>();
+    private final List<String> solicitudesEnviadas = new ArrayList<>();
+    private final Map<String, Integer> pendientesPorAmigo = new LinkedHashMap<>();
+    private final Map<String, Integer> noLeidosTemporal = new HashMap<>();
+
+    // Solo vive en memoria mientras dure la sesion y ambos sigan conectados
+    private final Map<String, List<String>> chatsTemporales = new HashMap<>();
+    private final Map<String, ObservadorChat> chatsAbiertos = new HashMap<>();
+
+    private ControladorCliente() {
+        conexion.setEscucha(this);
+    }
+
+    public String getHost() {
+        return host;
+    }
+
+    public int getPuerto() {
+        return puerto;
+    }
+
+    public void setServidor(String host, int puerto) {
+        if (host != null && !host.trim().isEmpty()) {
+            this.host = host.trim();
+        }
+        if (puerto > 0) {
+            this.puerto = puerto;
+        }
+    }
+
+    public String getUsuarioActual() {
+        return usuarioActual;
+    }
+
+    public void setObservadorVista(ObservadorVista observador) {
+        this.observadorVista = observador;
+    }
+
+    // =====================================================================
+    //  Ventanas de chat abiertas
+    // =====================================================================
+
+    public synchronized void registrarChat(String tipo, String otroUsuario, ObservadorChat chat) {
+        chatsAbiertos.put(claveChat(tipo, otroUsuario), chat);
+        if (Protocolo.TEMPORAL.equals(tipo)) {
+            noLeidosTemporal.remove(otroUsuario);
+        }
+    }
+
+    /** Solo lo quita si sigue siendo esa misma ventana. */
+    public synchronized void quitarChat(String tipo, String otroUsuario, ObservadorChat chat) {
+        chatsAbiertos.remove(claveChat(tipo, otroUsuario), chat);
+    }
+
+    /** La ventana de ese chat si ya esta abierta, o null. */
+    public synchronized ObservadorChat getChatAbierto(String tipo, String otroUsuario) {
+        return chatsAbiertos.get(claveChat(tipo, otroUsuario));
+    }
+
+    private static String claveChat(String tipo, String usuario) {
+        return tipo + ":" + usuario;
+    }
+
+    // =====================================================================
+    //  Conexion
+    // =====================================================================
+
+    public void asegurarConexion() throws IOException {
+        if (!conexion.estaConectado()) {
+            conexion.setEscucha(this);
+            conexion.conectar(host, puerto);
+        }
+    }
+
+    public boolean estaConectado() {
+        return conexion.estaConectado();
+    }
+
+    /**
+     * Envia sin tronar la interfaz: si no hay conexion avisa al usuario y
+     * devuelve false en lugar de lanzar una excepcion.
+     */
+    private boolean enviarSeguro(String accion, String... campos) {
+        try {
+            conexion.enviar(accion, campos);
+            return true;
+        } catch (RuntimeException e) {
+            if (observadorVista != null) {
+                observadorVista.alNotificacion("Sin conexion",
+                        "No hay conexion con el servidor. Vuelve a iniciar sesion.", true);
+            }
+            return false;
+        }
+    }
+
+    // =====================================================================
+    //  Acciones hacia el servidor - Equipo 1
+    // =====================================================================
+
+    public void login(String usuario, String contrasena) throws IOException {
+        asegurarConexion();
+        conexion.enviar(Protocolo.LOGIN, usuario, contrasena);
+    }
+
+    public void registrar(String usuario, String contrasena, String correo,
+                          String pregunta, String respuesta) throws IOException {
+        asegurarConexion();
+        conexion.enviar(Protocolo.REGISTRO, usuario, contrasena, correo, pregunta, respuesta);
+    }
+
+    public void pedirPreguntaRecuperacion(String usuario) throws IOException {
+        asegurarConexion();
+        conexion.enviar(Protocolo.RECUPERAR, usuario);
+    }
+
+    public void validarRespuestaRecuperacion(String usuario, String respuesta) throws IOException {
+        asegurarConexion();
+        conexion.enviar(Protocolo.RECUPERAR, usuario, respuesta);
+    }
+
+    public void pedirListasIniciales() {
+        String yo = usuarioActual;
+        if (yo == null || !conexion.estaConectado()) {
+            return;
+        }
+        enviarSeguro(Protocolo.USUARIOS, yo);
+        enviarSeguro(Protocolo.AMIGOS_LISTA, yo);
+        enviarSeguro(Protocolo.AMISTAD_SOLICITUDES, yo);
+        enviarSeguro(Protocolo.AMISTAD_ENVIADAS, yo);
+        enviarSeguro(Protocolo.PENDIENTES_AMIGO, yo);
+    }
+
+    // =====================================================================
+    //  Acciones hacia el servidor - Equipo 2
+    // =====================================================================
+
+    /** Devuelve false si no se pudo mandar (sin sesion o sin conexion). */
+    public boolean enviarMensaje(String destino, String tipo, String texto) {
+        if (usuarioActual == null) return false;
+        return enviarSeguro(Protocolo.MENSAJE, usuarioActual, destino, tipo, texto);
+    }
+
+    public void solicitarAmistad(String destino) {
+        if (usuarioActual == null) return;
+        enviarSeguro(Protocolo.AMISTAD_SOLICITAR, usuarioActual, destino);
+    }
+
+    public void responderAmistad(String solicitante, boolean aceptar) {
+        if (usuarioActual == null) return;
+        enviarSeguro(Protocolo.AMISTAD_RESPONDER, usuarioActual, solicitante,
+                aceptar ? Protocolo.ACEPTA : Protocolo.RECHAZA);
+    }
+
+    public void cancelarSolicitud(String destino) {
+        if (usuarioActual == null) return;
+        enviarSeguro(Protocolo.AMISTAD_CANCELAR, usuarioActual, destino);
+    }
+
+    public void eliminarAmistad(String amigo) {
+        if (usuarioActual == null) return;
+        enviarSeguro(Protocolo.AMISTAD_ELIMINAR, usuarioActual, amigo);
+    }
+
+    public void pedirHistorialAmigo(String amigo) {
+        if (usuarioActual == null) return;
+        enviarSeguro(Protocolo.HISTORIAL_AMIGO, usuarioActual, amigo);
+    }
+
+    private void refrescarAmistades() {
+        String yo = usuarioActual;
+        if (yo == null || !conexion.estaConectado()) return;
+        enviarSeguro(Protocolo.AMIGOS_LISTA, yo);
+        enviarSeguro(Protocolo.AMISTAD_SOLICITUDES, yo);
+        enviarSeguro(Protocolo.AMISTAD_ENVIADAS, yo);
+    }
+
+    /** Cerrar sesion: se borran TODOS los chats temporales y se cierran las ventanas de chat. */
+    public void logout() {
+        List<ObservadorChat> abiertos;
+        String yo;
+        synchronized (this) {
+            abiertos = new ArrayList<>(chatsAbiertos.values());
+            yo = usuarioActual;
+        }
+        for (ObservadorChat c : abiertos) {
+            c.alSesionTerminada(null);
+        }
+        if (yo != null && conexion.estaConectado()) {
+            try {
+                conexion.enviar(Protocolo.LOGOUT, yo);
+            } catch (RuntimeException ignorada) {
+                // ya no habia conexion: no hay a quien avisar
+            }
+        }
+        limpiarSesionLocal();
+        conexion.cerrar();
+    }
+
+    private synchronized void limpiarSesionLocal() {
+        usuarioActual = null;
+        avisoInicialMostrado = false;
+        todosUsuarios.clear();
+        amigos.clear();
+        solicitudesRecibidas.clear();
+        solicitudesEnviadas.clear();
+        pendientesPorAmigo.clear();
+        noLeidosTemporal.clear();
+        chatsTemporales.clear();
+        chatsAbiertos.clear();
+    }
+
+    // =====================================================================
+    //  Consultas seguras para las interfaces
+    // =====================================================================
+
+    public synchronized List<Usuario> getTodosUsuarios() {
+        return new ArrayList<>(todosUsuarios);
+    }
+
+    public synchronized List<Usuario> getAmigos() {
+        return new ArrayList<>(amigos);
+    }
+
+    public synchronized List<String> getSolicitudesPendientes() {
+        return new ArrayList<>(solicitudesRecibidas);
+    }
+
+    public synchronized List<String> getSolicitudesEnviadas() {
+        return new ArrayList<>(solicitudesEnviadas);
+    }
+
+    public synchronized boolean haySolicitudEnviada(String nombre) {
+        return solicitudesEnviadas.contains(nombre);
+    }
+
+    public synchronized boolean haySolicitudRecibida(String nombre) {
+        return solicitudesRecibidas.contains(nombre);
+    }
+
+    public synchronized Map<String, Integer> getPendientesPorAmigo() {
+        return new LinkedHashMap<>(pendientesPorAmigo);
+    }
+
+    public synchronized int getTotalPendientesAmigos() {
+        int total = 0;
+        for (int n : pendientesPorAmigo.values()) total += n;
+        return total;
+    }
+
+    public synchronized int getNoLeidosTemporal(String nombre) {
+        return noLeidosTemporal.getOrDefault(nombre, 0);
+    }
+
+    public synchronized boolean esAmigo(String nombre) {
+        for (Usuario u : amigos) {
+            if (u.getNombre().equals(nombre)) return true;
+        }
+        return false;
+    }
+
+    public synchronized boolean estaEnLinea(String nombre) {
+        for (Usuario u : todosUsuarios) {
+            if (u.getNombre().equals(nombre)) return u.isConectado();
+        }
+        for (Usuario u : amigos) {
+            if (u.getNombre().equals(nombre)) return u.isConectado();
+        }
+        return false;
+    }
+
+    public synchronized List<String> getHistorialTemporal(String usuario) {
+        List<String> lista = chatsTemporales.get(usuario);
+        return lista == null ? Collections.emptyList() : new ArrayList<>(lista);
+    }
+
+    private static String ahora() {
+        return "[" + LocalDateTime.now().format(HORA) + "] ";
+    }
+
+    // =====================================================================
+    //  Recepcion desde el servidor
+    // =====================================================================
+
+    @Override
+    public void alRecibir(Peticion p) {
+        SwingUtilities.invokeLater(() -> procesarEnSwing(p));
+    }
+
+    @Override
+    public void alDesconectar() {
+        SwingUtilities.invokeLater(() -> {
+            boolean teniaSesion;
+            List<ObservadorChat> abiertos;
+            synchronized (this) {
+                teniaSesion = usuarioActual != null;
+                abiertos = new ArrayList<>(chatsAbiertos.values());
+            }
+            limpiarSesionLocal();
+            String motivo = "Se perdio la conexion con el servidor. Los chats temporales se eliminaron.";
+            for (ObservadorChat c : abiertos) {
+                c.alSesionTerminada(motivo);
+            }
+            if (teniaSesion && observadorVista != null) {
+                observadorVista.alSesionPerdida(motivo);
+            }
+        });
+    }
+
+    private void procesarEnSwing(Peticion p) {
+        switch (p.getAccion()) {
+            case Protocolo.OK:
+                manejarOk(p);
+                break;
+            case Protocolo.ERROR:
+                manejarError(p);
+                break;
+            case Protocolo.EVENTO:
+                manejarEvento(p);
+                break;
+            case Protocolo.MENSAJE:
+                manejarMensajeEntrante(p);
+                break;
+            default:
+                break;
+        }
+    }
+
+    private static String campo(Peticion p, int i) {
+        return i < p.cantidadCampos() ? p.getCampo(i) : "";
+    }
+
+    private void avisar(String titulo, String mensaje, boolean esError) {
+        if (observadorVista != null) observadorVista.alNotificacion(titulo, mensaje, esError);
+    }
+
+    private void actualizarVista() {
+        if (observadorVista != null) observadorVista.alActualizarListas();
+    }
+
+    private static List<String> camposDesde(Peticion p, int desde) {
+        List<String> lista = new ArrayList<>();
+        for (int i = desde; i < p.cantidadCampos(); i++) {
+            String s = p.getCampo(i);
+            if (!s.isEmpty()) lista.add(s);
+        }
+        return lista;
+    }
+
+    private void manejarOk(Peticion p) {
+        if (p.cantidadCampos() < 1) return;
+        String subAccion = p.getCampo(0);
+
+        switch (subAccion) {
+            case Protocolo.LOGIN: {
+                String user = campo(p, 1);
+                synchronized (this) {
+                    usuarioActual = user;
+                    avisoInicialMostrado = false;
+                    chatsTemporales.clear();
+                }
+                pedirListasIniciales();
+                if (observadorVista != null) observadorVista.alLoginExitoso(user);
+                break;
+            }
+            case Protocolo.REGISTRO:
+                if (observadorVista != null) observadorVista.alRegistroExitoso(campo(p, 1));
+                break;
+            case Protocolo.RECUPERAR: {
+                String tipo = campo(p, 1);
+                String valor = campo(p, 2);
+                if (observadorVista == null) break;
+                if ("PREGUNTA".equals(tipo)) {
+                    observadorVista.alPreguntaRecuperacion(valor);
+                } else if ("CONTRASENA".equals(tipo)) {
+                    observadorVista.alContrasenaRecuperada(valor);
+                }
+                break;
+            }
+            case Protocolo.USUARIOS: {
+                synchronized (this) {
+                    todosUsuarios.clear();
+                    todosUsuarios.addAll(Protocolo.leerListaUsuarios(campo(p, 1)));
+                }
+                actualizarVista();
+                break;
+            }
+            case Protocolo.AMIGOS_LISTA: {
+                synchronized (this) {
+                    amigos.clear();
+                    amigos.addAll(Protocolo.leerListaUsuarios(campo(p, 1)));
+                }
+                actualizarVista();
+                break;
+            }
+            case Protocolo.AMISTAD_SOLICITUDES: {
+                synchronized (this) {
+                    solicitudesRecibidas.clear();
+                    solicitudesRecibidas.addAll(camposDesde(p, 1));
+                }
+                actualizarVista();
+                break;
+            }
+            case Protocolo.AMISTAD_ENVIADAS: {
+                synchronized (this) {
+                    solicitudesEnviadas.clear();
+                    solicitudesEnviadas.addAll(camposDesde(p, 1));
+                }
+                actualizarVista();
+                break;
+            }
+            case Protocolo.PENDIENTES_AMIGO: {
+                String texto = campo(p, 1);
+                boolean mostrarAviso;
+                synchronized (this) {
+                    pendientesPorAmigo.clear();
+                    if (!texto.isEmpty()) {
+                        for (String par : texto.split(",")) {
+                            String[] datos = par.split(":");
+                            if (datos.length == 2) {
+                                try {
+                                    pendientesPorAmigo.put(datos[0], Integer.parseInt(datos[1]));
+                                } catch (NumberFormatException ignorada) {
+                                    // dato corrupto: se ignora ese amigo
+                                }
+                            }
+                        }
+                    }
+                    mostrarAviso = !avisoInicialMostrado;
+                    avisoInicialMostrado = true;
+                }
+                actualizarVista();
+                if (mostrarAviso) mostrarAvisoInicial();
+                break;
+            }
+            case Protocolo.AMISTAD_SOLICITAR: {
+                String destino = campo(p, 1);
+                synchronized (this) {
+                    if (!solicitudesEnviadas.contains(destino)) solicitudesEnviadas.add(destino);
+                }
+                actualizarVista();
+                avisar("Solicitud enviada", "Se envio la solicitud de amistad a " + destino + ".", false);
+                break;
+            }
+            case Protocolo.AMISTAD_RESPONDER: {
+                String solicitante = campo(p, 1);
+                boolean acepto = Protocolo.ACEPTA.equals(campo(p, 2));
+                synchronized (this) {
+                    solicitudesRecibidas.remove(solicitante);
+                }
+                if (acepto) enviarSeguro(Protocolo.AMIGOS_LISTA, usuarioActual);
+                actualizarVista();
+                avisar(acepto ? "Nuevo amigo" : "Solicitud rechazada",
+                        acepto ? "Ahora " + solicitante + " es tu amigo. Ya pueden chatear aunque no esten conectados."
+                               : "Rechazaste la solicitud de " + solicitante + ".", false);
+                break;
+            }
+            case Protocolo.AMISTAD_CANCELAR: {
+                String destino = campo(p, 1);
+                synchronized (this) {
+                    solicitudesEnviadas.remove(destino);
+                }
+                actualizarVista();
+                avisar("Solicitud cancelada", "Cancelaste tu solicitud de amistad a " + destino + ".", false);
+                break;
+            }
+            case Protocolo.AMISTAD_ELIMINAR: {
+                String exAmigo = campo(p, 1);
+                ObservadorChat chat;
+                synchronized (this) {
+                    amigos.removeIf(u -> u.getNombre().equals(exAmigo));
+                    pendientesPorAmigo.remove(exAmigo);
+                    chat = chatsAbiertos.get(claveChat(Protocolo.AMIGO, exAmigo));
+                }
+                if (chat != null) {
+                    chat.alAmistadEliminada("Dejaste de ser amigo de " + exAmigo + ". Se borro el historial.");
+                }
+                actualizarVista();
+                avisar("Amigo eliminado", "Eliminaste a " + exAmigo + " y se borro todo su historial.", false);
+                break;
+            }
+            case Protocolo.MENSAJE: {
+                // Confirmacion de MI mensaje: OK|MENSAJE|destino|tipo|texto
+                String destino = campo(p, 1);
+                String tipo = campo(p, 2);
+                String linea = ahora() + "Tú: " + campo(p, 3);
+                ObservadorChat chat;
+                synchronized (this) {
+                    if (Protocolo.TEMPORAL.equals(tipo)) {
+                        chatsTemporales.computeIfAbsent(destino, k -> new ArrayList<>()).add(linea);
+                    }
+                    chat = chatsAbiertos.get(claveChat(tipo, destino));
+                }
+                if (chat != null) chat.alAgregarLinea(linea);
+                break;
+            }
+            case Protocolo.HISTORIAL_AMIGO: {
+                String amigo = campo(p, 1);
+                List<String> lineas = new ArrayList<>();
+                for (int i = 2; i + 2 < p.cantidadCampos(); i += 3) {
+                    String emisor = p.getCampo(i);
+                    String contenido = p.getCampo(i + 1);
+                    String hora = p.getCampo(i + 2);
+                    String autor = emisor.equals(usuarioActual) ? "Tú" : emisor;
+                    lineas.add((hora.isEmpty() ? "" : "[" + hora + "] ") + autor + ": " + contenido);
+                }
+                ObservadorChat chat;
+                synchronized (this) {
+                    pendientesPorAmigo.remove(amigo);
+                    chat = chatsAbiertos.get(claveChat(Protocolo.AMIGO, amigo));
+                }
+                if (chat != null) chat.alCargarHistorial(lineas);
+                actualizarVista();
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    /** Al entrar: avisa una sola vez de mensajes pendientes y solicitudes sin responder. */
+    private void mostrarAvisoInicial() {
+        Map<String, Integer> pendientes = getPendientesPorAmigo();
+        List<String> solicitudes = getSolicitudesPendientes();
+        if (pendientes.isEmpty() && solicitudes.isEmpty()) return;
+
+        StringBuilder sb = new StringBuilder();
+        if (!pendientes.isEmpty()) {
+            sb.append("Mientras no estabas, tus amigos te escribieron:\n");
+            for (Map.Entry<String, Integer> e : pendientes.entrySet()) {
+                sb.append("   • ").append(e.getKey()).append(": ").append(e.getValue())
+                  .append(e.getValue() == 1 ? " mensaje\n" : " mensajes\n");
+            }
+        }
+        if (!solicitudes.isEmpty()) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append("Tienes ").append(solicitudes.size())
+              .append(solicitudes.size() == 1 ? " solicitud" : " solicitudes")
+              .append(" de amistad: ").append(String.join(", ", solicitudes)).append('\n');
+        }
+        sb.append("\nRevisalos en la seccion Amigos.");
+        avisar("Bienvenido de nuevo", sb.toString(), false);
+    }
+
+    private void manejarError(Peticion p) {
+        if (p.cantidadCampos() < 2) return;
+        String subAccion = p.getCampo(0);
+        String motivo = p.getCampo(1);
+
+        switch (subAccion) {
+            case Protocolo.LOGIN: {
+                int restantes = -1;
+                try {
+                    restantes = Integer.parseInt(campo(p, 2));
+                } catch (NumberFormatException ignorada) {
+                    // el error no trae intentos restantes
+                }
+                if (observadorVista != null) observadorVista.alErrorLogin(motivo, restantes);
+                break;
+            }
+            case Protocolo.REGISTRO:
+                if (observadorVista != null) observadorVista.alErrorRegistro(motivo);
+                break;
+            case Protocolo.RECUPERAR:
+                if (observadorVista != null) observadorVista.alErrorRecuperacion(motivo);
+                break;
+            case Protocolo.MENSAJE: {
+                // ERROR|MENSAJE|motivo|destino|tipo : solo se avisa en ESE chat
+                ObservadorChat chat = getChatAbierto(campo(p, 3), campo(p, 2));
+                if (chat != null) {
+                    chat.alErrorMensaje(motivo);
+                } else {
+                    avisar("No se envio el mensaje", motivo, true);
+                }
+                if (Protocolo.AMIGO.equals(campo(p, 3))) refrescarAmistades();
+                break;
+            }
+            case Protocolo.HISTORIAL_AMIGO: {
+                ObservadorChat chat = getChatAbierto(Protocolo.AMIGO, campo(p, 2));
+                if (chat != null) {
+                    chat.alAmistadEliminada(motivo);
+                } else {
+                    avisar("Historial", motivo, true);
+                }
+                refrescarAmistades();
+                break;
+            }
+            case Protocolo.AMISTAD_SOLICITAR:
+            case Protocolo.AMISTAD_RESPONDER:
+            case Protocolo.AMISTAD_CANCELAR:
+            case Protocolo.AMISTAD_ELIMINAR:
+                // La lista que ve el usuario pudo estar vieja: se vuelve a pedir.
+                refrescarAmistades();
+                avisar("Amigos", motivo, true);
+                break;
+            default:
+                avisar("Aviso", motivo, true);
+                break;
+        }
+    }
+
+    private void manejarEvento(Peticion p) {
+        if (p.cantidadCampos() < 2) return;
+        String tipo = p.getCampo(0);
+        String quien = p.getCampo(1);
+
+        switch (tipo) {
+            case Protocolo.ESTADO: {
+                if (p.cantidadCampos() < 3) return;
+                boolean enLinea = Protocolo.CONECTADO.equals(p.getCampo(2));
+                ObservadorChat chatTemp;
+                ObservadorChat chatAmigo;
+                boolean habiaChatTemporal;
+
+                synchronized (this) {
+                    boolean encontrado = false;
+                    for (Usuario u : todosUsuarios) {
+                        if (u.getNombre().equals(quien)) {
+                            u.setConectado(enLinea);
+                            encontrado = true;
+                            break;
+                        }
+                    }
+                    if (!encontrado && !quien.equals(usuarioActual)) {
+                        todosUsuarios.add(new Usuario(quien, enLinea));
+                    }
+                    for (Usuario a : amigos) {
+                        if (a.getNombre().equals(quien)) {
+                            a.setConectado(enLinea);
+                            break;
+                        }
+                    }
+                    habiaChatTemporal = chatsTemporales.containsKey(quien);
+                    if (!enLinea) {
+                        // Regla del profe: si uno sale del sistema, el chat temporal se elimina.
+                        chatsTemporales.remove(quien);
+                        noLeidosTemporal.remove(quien);
+                    }
+                    chatTemp = chatsAbiertos.get(claveChat(Protocolo.TEMPORAL, quien));
+                    chatAmigo = chatsAbiertos.get(claveChat(Protocolo.AMIGO, quien));
+                }
+
+                if (chatAmigo != null) chatAmigo.alCambiarEstado(enLinea);
+                if (chatTemp != null) {
+                    chatTemp.alCambiarEstado(enLinea);
+                    if (!enLinea) {
+                        chatTemp.alChatTemporalCerrado(quien + " salio del sistema. El chat temporal se elimino.");
+                    }
+                } else if (!enLinea && habiaChatTemporal) {
+                    avisar("Chat temporal eliminado",
+                            quien + " salio del sistema. Su chat temporal se elimino.", false);
+                }
+                actualizarVista();
+                break;
+            }
+            case Protocolo.AMISTAD_SOLICITUD: {
+                synchronized (this) {
+                    if (!solicitudesRecibidas.contains(quien)) solicitudesRecibidas.add(quien);
+                }
+                actualizarVista();
+                avisar("Nueva solicitud de amistad",
+                        quien + " quiere ser tu amigo. Respondele en Amigos > Solicitudes.", false);
+                break;
+            }
+            case Protocolo.AMISTAD_ACEPTADA: {
+                synchronized (this) {
+                    solicitudesEnviadas.remove(quien);
+                }
+                enviarSeguro(Protocolo.AMIGOS_LISTA, usuarioActual);
+                actualizarVista();
+                avisar("Solicitud aceptada", quien + " acepto tu solicitud. Ya es tu amigo.", false);
+                break;
+            }
+            case Protocolo.AMISTAD_RECHAZADA: {
+                synchronized (this) {
+                    solicitudesEnviadas.remove(quien);
+                }
+                actualizarVista();
+                avisar("Solicitud rechazada", quien + " rechazo tu solicitud de amistad.", false);
+                break;
+            }
+            case Protocolo.AMISTAD_CANCELADA: {
+                synchronized (this) {
+                    solicitudesRecibidas.remove(quien);
+                }
+                actualizarVista();
+                break;
+            }
+            case Protocolo.AMISTAD_ELIMINADA: {
+                ObservadorChat chat;
+                synchronized (this) {
+                    amigos.removeIf(u -> u.getNombre().equals(quien));
+                    pendientesPorAmigo.remove(quien);
+                    chat = chatsAbiertos.get(claveChat(Protocolo.AMIGO, quien));
+                }
+                if (chat != null) {
+                    chat.alAmistadEliminada(quien + " dejo de ser tu amigo. Se borro todo el historial.");
+                }
+                actualizarVista();
+                avisar("Amistad eliminada", quien + " te elimino de sus amigos. Se borro su historial.", true);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    /** MENSAJE|origen|destino|tipo|texto que me llega de otro usuario. */
+    private void manejarMensajeEntrante(Peticion p) {
+        if (!p.tieneCampos(4)) return;
+        String origen = p.getCampo(0);
+        String tipo = p.getCampo(2);
+        String texto = p.getCampo(3);
+        String linea = ahora() + origen + ": " + texto;
+
+        if (Protocolo.TEMPORAL.equals(tipo)) {
+            ObservadorChat chat;
+            int noLeidos = 0;
+            synchronized (this) {
+                chatsTemporales.computeIfAbsent(origen, k -> new ArrayList<>()).add(linea);
+                chat = chatsAbiertos.get(claveChat(Protocolo.TEMPORAL, origen));
+                if (chat == null) {
+                    noLeidos = noLeidosTemporal.merge(origen, 1, Integer::sum);
+                }
+            }
+            if (chat != null) {
+                chat.alAgregarLinea(linea);
+            } else {
+                actualizarVista();
+                if (noLeidos == 1) { // solo el primero, para no llenar la pantalla de avisos
+                    avisar("Mensaje temporal de " + origen,
+                            origen + " te escribio: " + texto + "\nAbre su chat desde Descubrir.", false);
+                }
+            }
+            return;
+        }
+
+        if (Protocolo.AMIGO.equals(tipo)) {
+            ObservadorChat chat;
+            int pendientes = 0;
+            synchronized (this) {
+                chat = chatsAbiertos.get(claveChat(Protocolo.AMIGO, origen));
+                if (chat == null) {
+                    pendientes = pendientesPorAmigo.merge(origen, 1, Integer::sum);
+                }
+            }
+            if (chat != null) {
+                chat.alAgregarLinea(linea);
+                enviarSeguro(Protocolo.AMIGO_LEIDO, usuarioActual, origen); // ya lo vio
+            } else {
+                actualizarVista();
+                if (pendientes == 1) {
+                    avisar("Mensaje de tu amigo " + origen,
+                            origen + " te escribio: " + texto + "\nAbre su chat desde Amigos.", false);
+                }
+            }
+        }
+    }
+}

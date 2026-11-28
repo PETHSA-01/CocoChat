@@ -1,0 +1,70 @@
+EQUIPO 2 - CHATS TEMPORALES, AMISTADES Y CHATS DE AMIGOS
+
+ARCHIVOS
+- src/com/chat/servidor/ManejadorChats.java     Atiende todas las peticiones del equipo 2 (con validaciones)
+- src/com/chat/servidor/bd/ChatDAO.java         Todo el SQL de las tablas amistades y mensajes_amigos
+- src/com/chat/cliente/ControladorCliente.java  Guarda las listas del cliente y los chats temporales en memoria
+- src/Interfaces/Descubrir.java                 Opcion 1: todos los usuarios, chat temporal, invitar
+- src/Interfaces/Amigos.java                    Opcion 2: amigos, solicitudes, chat persistente, eliminar
+- src/Interfaces/VentanaChat.java               Ventana de chat (sirve para TEMPORAL y para AMIGO)
+- src/com/chat/servidor/pruebas/PruebaChats.java  Prueba automatica (necesita MySQL encendido)
+
+REGLAS QUE SE CUMPLEN
+- Chat temporal: solo con usuarios conectados. No se guarda en la BD. Si cualquiera
+  de los dos sale del sistema (cerrar sesion, cerrar la app o perder conexion) el chat
+  se borra para los dos. Si vuelve a entrar, empieza un chat temporal nuevo y vacio.
+- Chat de amigos: se guarda en la BD. Se puede escribir aunque el amigo este
+  desconectado; al entrar le aparece un aviso con sus mensajes pendientes.
+- Amistad por invitacion: enviar, cancelar, aceptar, rechazar y eliminar.
+  Eliminar borra TODO el historial; si se vuelven a invitar empiezan desde cero.
+- Misma persona en las dos listas: cada mensaje lleva su tipo (TEMPORAL o AMIGO)
+  y solo los de tipo AMIGO se guardan. Son chats separados.
+
+PROTOCOLO (siempre con Protocolo.armar / Protocolo.leer)
+MENSAJE|origen|destino|tipo|texto          tipo = TEMPORAL o AMIGO, texto de 1 a 500 caracteres
+   OK|MENSAJE|destino|tipo|texto
+   ERROR|MENSAJE|motivo|destino|tipo
+   Al destinatario le llega: MENSAJE|origen|destino|tipo|texto
+AMISTAD_SOLICITAR|usuario|destino          OK|AMISTAD_SOLICITAR|destino
+AMISTAD_RESPONDER|usuario|solicitante|ACEPTA o RECHAZA
+                                           OK|AMISTAD_RESPONDER|solicitante|decision
+AMISTAD_CANCELAR|usuario|destino           OK|AMISTAD_CANCELAR|destino
+AMISTAD_ELIMINAR|usuario|amigo             OK|AMISTAD_ELIMINAR|amigo
+HISTORIAL_AMIGO|usuario|amigo              OK|HISTORIAL_AMIGO|amigo|emisor|texto|hora|...
+                                           ERROR|HISTORIAL_AMIGO|motivo|amigo
+AMIGO_LEIDO|usuario|amigo                  OK|AMIGO_LEIDO|amigo
+AMIGOS_LISTA|usuario                       OK|AMIGOS_LISTA|ana:1,beto:0
+AMISTAD_SOLICITUDES|usuario                OK|AMISTAD_SOLICITUDES|ana|beto   (recibidas)
+AMISTAD_ENVIADAS|usuario                   OK|AMISTAD_ENVIADAS|ana|beto      (enviadas)
+PENDIENTES_AMIGO|usuario                   OK|PENDIENTES_AMIGO|ana:2,beto:1  (sin leer)
+Cualquier error: ERROR|ACCION|motivo
+
+EVENTOS QUE MANDA EL SERVIDOR SOLO
+EVENTO|AMISTAD_SOLICITUD|quien     te invitaron
+EVENTO|AMISTAD_ACEPTADA|quien      aceptaron tu invitacion
+EVENTO|AMISTAD_RECHAZADA|quien     rechazaron tu invitacion
+EVENTO|AMISTAD_CANCELADA|quien     cancelaron la invitacion que te habian enviado
+EVENTO|AMISTAD_ELIMINADA|quien     te eliminaron de amigos (se borra el historial)
+EVENTO|ESTADO|quien|0              (equipo 1) alguien salio: se borra su chat temporal
+
+VALIDACIONES DEL SERVIDOR (PruebaChats las revisa todas)
+- Sin sesion iniciada no se puede hacer nada.
+- No se puede actuar en nombre de otro usuario (el origen debe ser quien tiene la sesion).
+- Mensaje vacio, solo espacios o de mas de 500 caracteres.
+- Mensaje a ti mismo, a un usuario que no existe o con nombre invalido.
+- Tipo de chat invalido.
+- Chat temporal con alguien desconectado.
+- Chat de amigo con alguien que no es (o ya no es) tu amigo.
+- Solicitud a ti mismo, a quien no existe, repetida, cruzada o a quien ya es tu amigo.
+- Responder o cancelar una solicitud que ya no existe; respuesta distinta de ACEPTA/RECHAZA.
+- Eliminar a alguien que no es tu amigo.
+- Ver el historial de alguien que no es tu amigo.
+- Caracteres especiales (| \ acentos ñ) llegan intactos.
+
+VALIDACIONES DEL CLIENTE
+- La caja de texto no deja escribir ni pegar mas de 500 caracteres (contador 0/500).
+- No envia mensajes vacios; no envia temporales a desconectados.
+- Si se cae el servidor no truena: avisa y regresa al inicio de sesion.
+- No abre dos ventanas del mismo chat: trae al frente la que ya existe.
+- Al cerrar sesion se cierran todas las ventanas de chat.
+- Un error solo se muestra en la ventana del chat que lo provoco.

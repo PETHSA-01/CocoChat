@@ -1,6 +1,10 @@
 package arranques;
+
+import com.chat.servidor.ManejadorAuth;
+import com.chat.servidor.ManejadorChats;
 import com.chat.servidor.ServidorSocket;
 import com.chat.servidor.VentanaLog;
+import com.chat.servidor.bd.ConexionBD;
 import Interfaces.Inicio;
 import java.io.IOException;
 import javax.swing.SwingUtilities;
@@ -12,6 +16,9 @@ public class ClaseNacaYEstupidaParaProbarInterfaces {
             log.setVisible(true);
 
             ServidorSocket servidor = new ServidorSocket(ServidorSocket.PUERTO_DEFECTO, log);
+            ConexionBD.inicializar(log);
+            servidor.getDespachador().registrar(new ManejadorAuth());
+            servidor.getDespachador().registrar(new ManejadorChats());
             Runtime.getRuntime().addShutdownHook(new Thread(servidor::detener));
 
             try {

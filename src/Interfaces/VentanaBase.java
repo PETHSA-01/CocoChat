@@ -1,5 +1,6 @@
 package Interfaces;
 
+import com.chat.cliente.ControladorCliente;
 import static Interfaces.Inicio.color;
 import static Interfaces.Inicio.fuente;
 import static Interfaces.Inicio.suavizar;
@@ -20,7 +21,7 @@ import javax.swing.*;
  * Ventana base con menú lateral, botón de tema y área de contenido con scroll.
  * Las subclases solo definen qué mostrar en crearContenido().
  */
-public abstract class VentanaBase extends JFrame {
+public abstract class VentanaBase extends JFrame implements ControladorCliente.ObservadorVista {
 
     public enum Seccion {
         AMIGOS("Amigos"), GRUPOS("Grupos"), DESCUBRIR("Descubrir");
@@ -64,6 +65,11 @@ public abstract class VentanaBase extends JFrame {
         btnTema.addActionListener(e -> { Inicio.alternarTema(); aplicarTema(); });
         // Cerrar sesión vuelve a la pantalla de acceso y libera esta ventana.
         btnSalir.addActionListener(e -> cerrarSesion());
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override public void windowClosing(java.awt.event.WindowEvent e) {
+                ControladorCliente.getInstancia().logout();
+            }
+        });
     }
 
     // ===================== Lo que implementan las subclases =====================
@@ -98,6 +104,7 @@ public abstract class VentanaBase extends JFrame {
         armarRaiz();
         setContentPane(raiz);
         aplicarTema();
+        ControladorCliente.getInstancia().setObservadorVista(this);
     }
 
     private void armarLateral() {
@@ -193,11 +200,31 @@ public abstract class VentanaBase extends JFrame {
      * {@code oscuro} es estático y {@code Inicio} lo aplica al construirse.
      */
     private void cerrarSesion() {
+        ControladorCliente.getInstancia().logout();
+        volverAlInicio();
+    }
+
+    /** Se cayo el servidor o la red: se avisa y se regresa al inicio de sesion. */
+    @Override
+    public void alSesionPerdida(String motivo) {
+        if (!isDisplayable()) return;
+        JOptionPane.showMessageDialog(this, motivo + "\nVuelve a iniciar sesión.",
+                "Conexión perdida", JOptionPane.WARNING_MESSAGE);
+        volverAlInicio();
+    }
+
+    private void volverAlInicio() {
         Inicio inicio = new Inicio();
         inicio.setBounds(getBounds());
         inicio.setExtendedState(getExtendedState());
         inicio.setVisible(true);
         dispose();
+    }
+
+    @Override
+    public void alNotificacion(String titulo, String mensaje, boolean esError) {
+        JOptionPane.showMessageDialog(this, mensaje, titulo,
+                esError ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE);
     }
 
     // ===================== Constructores de contenido =====================
@@ -518,4 +545,4 @@ public abstract class VentanaBase extends JFrame {
         @Override public boolean getScrollableTracksViewportWidth() { return true; }
         @Override public boolean getScrollableTracksViewportHeight() { return ajustarAlto; }
     }
-}
+}

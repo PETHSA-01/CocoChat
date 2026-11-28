@@ -1,4 +1,5 @@
 package Interfaces;
+import com.chat.cliente.ControladorCliente;
 import javax.imageio.ImageIO;
 import javax.swing.*;
 import java.awt.*;
@@ -8,6 +9,7 @@ import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.Properties;
 
@@ -29,7 +31,7 @@ import java.util.Properties;
  *
  * @author pethsa
  */
-public class Inicio extends JFrame {
+public class Inicio extends JFrame implements ControladorCliente.ObservadorVista {
 
     // ===================== Estilo =====================
     /**
@@ -150,10 +152,11 @@ public class Inicio extends JFrame {
     private final JLabel lblSaludo = new JLabel("Hola de nuevo <3");
     private final JLabel lblTitulo = new JLabel("Inicio de Sesion", SwingConstants.CENTER);
     private final JLabel lblCuenta = new JLabel("Crearte una cuenta");
+    private final JLabel lblServidor = new JLabel("Servidor: localhost:5000");
     private final JTextField txtUsuario = new JTextField();
-    private final JTextField txtClave = new JTextField();
-    private final CampoRedondo campoUsuario = new CampoRedondo("Usuario", txtUsuario);
-    private final CampoRedondo campoClave = new CampoRedondo("Contraseña", txtClave);
+    private final JTextField txtClave = new JPasswordField();
+    private final Inicio.CampoRedondo campoUsuario = new Inicio.CampoRedondo("Usuario", txtUsuario);
+    private final Inicio.CampoRedondo campoClave = new Inicio.CampoRedondo("Contraseña", txtClave);
     private final BotonRosa btnAcceder = new BotonRosa("Acceder");
     private final BotonTema btnTema = new BotonTema();
 
@@ -175,15 +178,22 @@ public class Inicio extends JFrame {
         lblCuenta.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent e) { abrirRegistro(); }
         });
+        lblServidor.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        lblServidor.setHorizontalAlignment(SwingConstants.LEFT);
+        lblServidor.addMouseListener(new MouseAdapter() {
+            @Override public void mouseClicked(MouseEvent e) { configurarServidor(); }
+        });
         // Queda a la derecha, bajo los campos.
         // Alternar el tema exige recargar la imagen y repintar; aplicarTema() hace ambas cosas.
         btnTema.addActionListener(e -> { alternarTema(); aplicarTema(); });
-        btnAcceder.addActionListener(e -> abrirDashboard());   // <- nuevo
+        btnAcceder.addActionListener(e -> intentarLogin());
+        txtClave.addActionListener(e -> intentarLogin());
 
         armarTarjeta();
         armarFondo();
         aplicarTema();
         setContentPane(fondo);                            // El panel propio es el que dibuja el fondo con imagen.
+        ControladorCliente.getInstancia().setObservadorVista(this);
     }
 
     // --------- Layout de la tarjeta ---------
@@ -204,7 +214,10 @@ public class Inicio extends JFrame {
                 .addComponent(lblTitulo, GroupLayout.DEFAULT_SIZE, 340, Short.MAX_VALUE)
                 .addComponent(campoUsuario, GroupLayout.DEFAULT_SIZE, 340, Short.MAX_VALUE)
                 .addComponent(campoClave, GroupLayout.DEFAULT_SIZE, 340, Short.MAX_VALUE)
-                .addComponent(lblCuenta, GroupLayout.DEFAULT_SIZE, 340, Short.MAX_VALUE)
+                .addGroup(gl.createSequentialGroup()
+                    .addComponent(lblServidor)
+                    .addPreferredGap(LayoutStyle.ComponentPlacement.RELATED, GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
+                    .addComponent(lblCuenta))
                 .addComponent(btnAcceder, GroupLayout.DEFAULT_SIZE, 340, Short.MAX_VALUE))
             .addGap(52));
 
@@ -216,7 +229,9 @@ public class Inicio extends JFrame {
             .addGap(20)
             .addComponent(campoClave, 66, 66, 66)
             .addGap(6)
-            .addComponent(lblCuenta)
+            .addGroup(gl.createParallelGroup(GroupLayout.Alignment.BASELINE)
+                .addComponent(lblServidor)
+                .addComponent(lblCuenta))
             .addGap(22)
             .addComponent(btnAcceder, 50, 50, 50)         // 50 px de alto dejan el texto centrado sin pegarse al borde.
             .addGap(56));
@@ -273,6 +288,8 @@ public class Inicio extends JFrame {
         lblTitulo.setForeground(texto);
         lblCuenta.setFont(fuente("enlace"));
         lblCuenta.setForeground(texto);
+        lblServidor.setFont(fuente("enlace"));
+        lblServidor.setForeground(texto);
 
         for (JTextField t : new JTextField[]{txtUsuario, txtClave}) {
             t.setOpaque(false);                                // CampoRedondo dibuja el relleno y el borde.
@@ -477,22 +494,91 @@ public class Inicio extends JFrame {
             g.dispose();
         }
     }
+     private void configurarServidor() {
+        ControladorCliente ctrl = ControladorCliente.getInstancia();
+        String ip = JOptionPane.showInputDialog(this,
+                "IP o host del servidor:", ctrl.getHost());
+        if (ip != null && !ip.trim().isEmpty()) {
+            ctrl.setServidor(ip.trim(), ctrl.getPuerto());
+            lblServidor.setText("Servidor: " + ctrl.getHost() + ":" + ctrl.getPuerto());
+        }
+    }
+
+     private void intentarLogin() {
+        String usuario = txtUsuario.getText().trim();
+        String clave = txtClave.getText();
+        if (usuario.isEmpty() || clave.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Ingresa usuario y contraseña.",
+                    "Inicio de Sesión", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        try {
+            ControladorCliente.getInstancia().login(usuario, clave);
+        } catch (IOException ex) {
+            JOptionPane.showMessageDialog(this,
+                    "No se pudo conectar al servidor ("
+                            + ControladorCliente.getInstancia().getHost() + ":"
+                            + ControladorCliente.getInstancia().getPuerto() + ").\n"
+                            + "Verifica que ServidorSocket esté encendido.",
+                    "Error de conexión", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+     @Override
+     public void alLoginExitoso(String usuario) {
+        VentanaBase.nombreUsuario = usuario;
+        abrirDashboard();
+    }
+
+     @Override
+     public void alErrorLogin(String motivo, int intentosRestantes) {
+        if (intentosRestantes == 0) {
+            String[] opciones = {"Recuperar contraseña", "Ir a Registro", "Cancelar"};
+            int op = JOptionPane.showOptionDialog(this,
+                    motivo + "\n\nAgotaste tus 3 intentos. ¿Qué deseas hacer?",
+                    "3 intentos fallidos",
+                    JOptionPane.DEFAULT_OPTION,
+                    JOptionPane.WARNING_MESSAGE,
+                    null,
+                    opciones,
+                    opciones[0]);
+            if (op == 0) {
+                abrirRecuperar(txtUsuario.getText().trim());
+            } else if (op == 1) {
+                abrirRegistro();
+            }
+            return;
+        }
+        String extra = intentosRestantes > 0
+                ? "\nIntentos restantes: " + intentosRestantes
+                : "";
+        JOptionPane.showMessageDialog(this, motivo + extra,
+                "Acceso denegado", JOptionPane.ERROR_MESSAGE);
+    }
+
      private void abrirRegistro() {
     Registro r = new Registro(this);
     r.setBounds(getBounds());
     r.setVisible(true);
     setVisible(false);
 }
+     private void abrirRecuperar(String usuario) {
+    Recuperar rec = new Recuperar(this, usuario);
+    rec.setBounds(getBounds());
+    rec.setVisible(true);
+    setVisible(false);
+}
      private void abrirDashboard() {
-    Amigos amigos = new Amigos();
-    amigos.setBounds(getBounds());
-    amigos.setExtendedState(getExtendedState());
-    amigos.setVisible(true);
+    Descubrir descubrir = new Descubrir();
+    descubrir.setBounds(getBounds());
+    descubrir.setExtendedState(getExtendedState());
+    descubrir.setVisible(true);
     dispose();
 }
 
 // Lo llama Registro al presionar la flecha de regreso
 void volver(Rectangle bounds) {
+    ControladorCliente.getInstancia().setObservadorVista(this);
     aplicarTema();          // por si cambió el modo claro/oscuro en Registro
     setBounds(bounds);
     setVisible(true);
