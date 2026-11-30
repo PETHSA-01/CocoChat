@@ -231,20 +231,20 @@ public class PruebaGrupos {
                 "ERROR|GRUPO_AGREGAR|El grupo ya no existe|" + id1,
                 ana.esperar("OK|GRUPO_AGREGAR", "ERROR|GRUPO_AGREGAR"));
 
-        System.out.println("\n--- El creador sale ---");
+        System.out.println("\n--- El creador (admin) sale: el grupo se borra ---");
         int g2 = grupoListo(dao, "Cuatro", ANA, BETO, CARL, DANI);
         String id2 = String.valueOf(g2);
         ana.enviar(Protocolo.GRUPO_SALIR, ANA, id2);
-        revisar("38. el creador puede salir; con 3 restantes el grupo sigue",
-                Protocolo.ok(Protocolo.GRUPO_SALIR, id2, "Cuatro", "0"),
+        revisar("38. si el creador sale, el grupo se elimina aunque queden 3",
+                Protocolo.ok(Protocolo.GRUPO_SALIR, id2, "Cuatro", "1"),
                 ana.esperar("OK|GRUPO_SALIR", "ERROR|GRUPO_SALIR"));
-        beto.esperar("EVENTO|GRUPO_INTEGRANTE");
-        carl.esperar("EVENTO|GRUPO_INTEGRANTE");
-        dani.esperar("EVENTO|GRUPO_INTEGRANTE");
-        beto.enviar(Protocolo.GRUPO_AGREGAR, BETO, id2, ANA);
-        revisar("39. sin el creador, nadie mas puede agregar",
-                "ERROR|GRUPO_AGREGAR|Solo el creador del grupo puede agregar integrantes|" + id2,
-                beto.esperar("OK|GRUPO_AGREGAR", "ERROR|GRUPO_AGREGAR"));
+        String avisoBeto = beto.esperar("EVENTO|GRUPO_ELIMINADO", "EVENTO|GRUPO_INTEGRANTE");
+        System.out.println("          aviso: " + avisoBeto);
+        revisar("39. a los demas les llega GRUPO_ELIMINADO (no 'salio')",
+                avisoBeto != null && avisoBeto.startsWith("EVENTO|GRUPO_ELIMINADO|" + id2 + "|"));
+        revisar("39b. carl tambien", carl.esperar("EVENTO|GRUPO_ELIMINADO") != null);
+        revisar("39c. dani tambien", dani.esperar("EVENTO|GRUPO_ELIMINADO") != null);
+        revisar("39d. el grupo ya no existe en la BD", !dao.existeGrupo(g2));
 
         System.out.println("\n--- Dos salen al mismo tiempo ---");
         int g3 = grupoListo(dao, "Carrera", ANA, BETO, CARL, DANI);

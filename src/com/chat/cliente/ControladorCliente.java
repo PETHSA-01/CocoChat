@@ -742,8 +742,7 @@ public class ControladorCliente implements ConexionServidor.Escucha {
                 if (v != null) v.alCerrarGrupo(null);
                 actualizarVista();
                 avisar("Saliste del grupo", eliminado
-                        ? "Saliste de \"" + nombre + "\". El grupo quedó con menos de "
-                          + Protocolo.MIN_INTEGRANTES_GRUPO + " personas, así que se eliminó."
+                        ? "Saliste de \"" + nombre + "\" y el grupo se eliminó para todos."
                         : "Saliste del grupo \"" + nombre + "\".", false);
                 break;
             }

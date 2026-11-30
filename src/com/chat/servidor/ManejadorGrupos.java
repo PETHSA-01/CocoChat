@@ -28,7 +28,8 @@ import java.util.Map;
  *  - Si alguien rechaza la invitacion o sale y el grupo queda con menos de 3,
  *    el sistema borra el grupo SIN pedir permiso; solo avisa.
  *  - Solo el que creo el grupo puede agregar personas (por invitacion).
- *  - Cualquier integrante puede salirse.
+ *  - Cualquier integrante puede salirse. Si el que sale es el creador (admin),
+ *    el grupo se borra para todos.
  *  - Quien entra al grupo ve TODO el historial desde su creacion.
  *
  * Igual que ManejadorChats: el servidor valida todo aunque el cliente ya lo
@@ -280,9 +281,9 @@ public class ManejadorGrupos implements ManejadorAccion {
     /**
      * GRUPO_SALIR|usuario|id  -> OK|GRUPO_SALIR|id|nombre|1 (se elimino) o 0 (sigue)
      *
-     * Cualquier integrante puede salir (tambien el creador). Si al salir el
-     * grupo queda con menos de 3 personas (contando invitaciones pendientes),
-     * se borra solo y se avisa a todos.
+     * Cualquier integrante puede salir. El grupo se borra solo y se avisa a todos si:
+     *  - el que sale es el creador (admin), o
+     *  - el grupo queda con menos de 3 personas (contando invitaciones pendientes).
      */
     private void manejarSalir(Peticion p, ManejadorCliente cliente) throws SQLException {
         final String accion = Protocolo.GRUPO_SALIR;
@@ -291,13 +292,22 @@ public class ManejadorGrupos implements ManejadorAccion {
         String yo = cliente.getUsuario();
 
         String nombre = grupoDAO.nombreGrupo(id);
+        boolean eraAdmin = grupoDAO.esAdmin(id, yo);
         if (!grupoDAO.quitarIntegrante(id, yo)) {
             error(cliente, accion, "No eres integrante de este grupo", id);
             return;
         }
         cliente.getLog().registrar(yo + " salio del grupo \"" + nombre + "\" (id " + id + ")");
 
-        boolean eliminado = revisarMinimo(id, nombre, yo + " salio del grupo", cliente);
+        boolean eliminado;
+        if (eraAdmin) {
+            // Regla: si el admin (creador) sale, el grupo se borra.
+            eliminarYAvisar(id, nombre, yo + ", el creador del grupo, salio. Sin su creador el grupo se elimino.",
+                    cliente);
+            eliminado = true;
+        } else {
+            eliminado = revisarMinimo(id, nombre, yo + " salio del grupo", cliente);
+        }
         cliente.enviar(Protocolo.ok(accion, String.valueOf(id), nombre, eliminado ? "1" : "0"));
 
         if (!eliminado) {
@@ -345,11 +355,21 @@ public class ManejadorGrupos implements ManejadorAccion {
         if (afectados.size() >= Protocolo.MIN_INTEGRANTES_GRUPO) {
             return false;
         }
+        eliminarYAvisar(id, nombre, causa + " y el grupo quedo con " + afectados.size()
+                + (afectados.size() == 1 ? " persona" : " personas") + ". Un grupo necesita minimo "
+                + Protocolo.MIN_INTEGRANTES_GRUPO + ", asi que se elimino.", cliente);
+        return true;
+    }
+
+    /**
+     * Borra el grupo y avisa con EVENTO|GRUPO_ELIMINADO|id|nombre|motivo a todos los
+     * que quedaban (integrantes e invitados), menos al que provoco la accion.
+     */
+    void eliminarYAvisar(int id, String nombre, String motivo, ManejadorCliente cliente) throws SQLException {
+        List<String> afectados = new ArrayList<>(grupoDAO.listarIntegrantes(id).keySet());
+        afectados.addAll(grupoDAO.listarInvitadosPendientes(id));
 
         grupoDAO.eliminarGrupo(id); // ON DELETE CASCADE borra integrantes, invitaciones y mensajes
-        String motivo = causa + " y el grupo quedo con " + afectados.size()
-                + (afectados.size() == 1 ? " persona" : " personas") + ". Un grupo necesita minimo "
-                + Protocolo.MIN_INTEGRANTES_GRUPO + ", asi que se elimino.";
         cliente.getLog().registrar("Elimine automaticamente el grupo \"" + nombre + "\" (id " + id + "): " + motivo);
 
         String aviso = Protocolo.evento(Protocolo.GRUPO_ELIMINADO, String.valueOf(id), nombre, motivo);
@@ -358,7 +378,6 @@ public class ManejadorGrupos implements ManejadorAccion {
                 cliente.getClientes().enviarA(u, aviso);
             }
         }
-        return true;
     }
 
     // =====================================================================

@@ -79,12 +79,10 @@ REGLAS CONFIRMADAS CON EL PROFE (de lo que dijo en clase)
   BORRA solo, sin pedir permiso; solo avisa. Nadie puede evitarlo.
 - Si quedan 3 o mas (contando pendientes) no pasa nada.
 - Cualquiera se puede salir del grupo.
-- Solo el que creo el grupo puede agregar gente.
+- Solo el que creo el grupo (el admin) puede agregar gente.
+- Si el admin se sale, el grupo se borra para todos.
 - Quien entra (acepta) ve TODO el historial desde la creacion del grupo.
 - Expulsar y cambiar roles: el profe NO lo pidio, no se hizo.
-- Pendiente de confirmar: si el creador sale, el grupo sigue (si quedan 3+)
-  pero ya nadie puede agregar. Si el profe dice otra cosa, se cambia en
-  ManejadorGrupos.manejarSalir.
 
 YA ESTA HECHO EN ManejadorGrupos (servidor) - administracion de integrantes
 - Estructura completa del archivo con una seccion por persona y TODOs.
@@ -108,7 +106,7 @@ GRUPO_INTEGRANTES|usuario|id         OK|GRUPO_INTEGRANTES|id|nombre|ana:ADMIN:1,
 GRUPO_AGREGAR|usuario|id|invitado    OK|GRUPO_AGREGAR|id|invitado
    Al invitado:            EVENTO|GRUPO_INVITACION|id|nombre|quienInvita
    A los demas integrantes: EVENTO|GRUPO_INTEGRANTE|id|invitado|INVITADO
-GRUPO_SALIR|usuario|id               OK|GRUPO_SALIR|id|nombre|1 (se elimino) o 0 (sigue)
+GRUPO_SALIR|usuario|id               OK|GRUPO_SALIR|id|nombre|1 (se elimino: salio el admin o quedaron <3) o 0 (sigue)
    A los demas integrantes: EVENTO|GRUPO_INTEGRANTE|id|usuario|SALIO
    Si se elimino, a todos (integrantes e invitados): EVENTO|GRUPO_ELIMINADO|id|nombre|motivo
 

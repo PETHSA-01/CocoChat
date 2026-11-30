@@ -119,7 +119,7 @@ public final class Protocolo {
     public static final String GRUPO_AGREGAR = "GRUPO_AGREGAR";
     /**
      * GRUPO_SALIR|usuario|id
-     *   -> OK|GRUPO_SALIR|id|nombre|1 si el grupo se elimino por quedar con menos de 3, 0 si sigue
+     *   -> OK|GRUPO_SALIR|id|nombre|1 si el grupo se elimino (salio el creador o quedo con menos de 3), 0 si sigue
      */
     public static final String GRUPO_SALIR = "GRUPO_SALIR";
 

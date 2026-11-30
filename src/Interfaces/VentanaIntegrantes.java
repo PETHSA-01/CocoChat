@@ -35,8 +35,8 @@ import javax.swing.SwingConstants;
  *    invitaciones pendientes, que tambien cuentan para el minimo de 3.
  *  - Agregar integrante: solo lo ve el creador del grupo (regla del profe).
  *    Se agrega por invitacion; cuando el invitado acepte vera todo el historial.
- *  - Salir del grupo: cualquiera. Si el grupo queda con menos de 3 personas,
- *    el servidor lo elimina solo y avisa a todos.
+ *  - Salir del grupo: cualquiera. Si sale el creador, o el grupo queda con
+ *    menos de 3 personas, el servidor lo elimina solo y avisa a todos.
  *  - Se actualiza sola cuando alguien entra, sale, es invitado o se conecta.
  *
  * Para abrirla usen VentanaIntegrantes.abrir(id, nombre): si ya estaba abierta
@@ -272,12 +272,12 @@ public class VentanaIntegrantes extends JFrame implements ControladorCliente.Obs
         int quedarian = integrantes.size() + pendientes.size() - 1;
         String mensaje = "¿Seguro que quieres salir de \"" + nombreGrupo + "\"?\n"
                 + "Dejarás de ver el grupo y su historial.";
-        if (quedarian < Protocolo.MIN_INTEGRANTES_GRUPO) {
+        if (soyCreador()) {
+            mensaje += "\n\nATENCIÓN: eres el creador. Si sales, el grupo se ELIMINARÁ para todos.";
+        } else if (quedarian < Protocolo.MIN_INTEGRANTES_GRUPO) {
             mensaje += "\n\nATENCIÓN: el grupo quedaría con " + quedarian
                     + (quedarian == 1 ? " persona" : " personas") + " y se ELIMINARÁ para todos"
                     + " (mínimo " + Protocolo.MIN_INTEGRANTES_GRUPO + ").";
-        } else if (soyCreador()) {
-            mensaje += "\n\nEres el creador: si sales, nadie más podrá agregar integrantes.";
         }
         int op = JOptionPane.showConfirmDialog(this, mensaje, "Salir del grupo",
                 JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
