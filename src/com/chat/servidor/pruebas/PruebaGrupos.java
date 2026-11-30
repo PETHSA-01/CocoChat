@@ -18,9 +18,9 @@ import java.util.Arrays;
  * (GRUPO_LISTA, GRUPO_INTEGRANTES, GRUPO_AGREGAR, GRUPO_SALIR) por sockets,
  * con el servidor de verdad y la base de datos de verdad.
  *
- * Como GRUPO_CREAR y GRUPO_RESPONDER todavia no estan, los grupos se crean y
- * las invitaciones se aceptan directo con GrupoDAO. Cuando esten listos se
- * puede cambiar por las peticiones.
+ * Para ir directo a lo que prueba este archivo, los grupos se crean y
+ * las invitaciones se aceptan directo con GrupoDAO (GRUPO_CREAR y
+ * GRUPO_RESPONDER se prueban en PruebaGruposCrear).
  *
  * Necesita MySQL encendido en XAMPP. Usa usuarios pgrp_... y los borra al empezar.
  * Ejecutar: clic derecho en este archivo -> Run File.

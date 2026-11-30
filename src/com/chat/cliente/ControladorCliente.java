@@ -67,6 +67,10 @@ public class ControladorCliente implements ConexionServidor.Escucha {
         public boolean soyAdmin() { return "ADMIN".equals(rol); }
     }
 
+    /** Una invitacion pendiente a un grupo (de GRUPO_INVITACIONES o EVENTO|GRUPO_INVITACION). */
+    public record InvitacionGrupo(int id, String nombre, String invitadoPor) {
+    }
+
     /** Un integrante aceptado de un grupo (de GRUPO_INTEGRANTES). */
     public record Integrante(String nombre, String rol, boolean conectado) {
         public boolean esAdmin() { return "ADMIN".equals(rol); }
@@ -128,6 +132,7 @@ public class ControladorCliente implements ConexionServidor.Escucha {
     private final Map<Integer, ObservadorIntegrantes> ventanasIntegrantes = new HashMap<>();
     private final Map<Integer, ObservadorChatGrupo> chatsGrupo = new HashMap<>();
     private final Map<Integer, Integer> pendientesPorGrupo = new LinkedHashMap<>();
+    private final List<InvitacionGrupo> invitacionesGrupo = new ArrayList<>();
     private boolean avisoGruposMostrado;
 
     private ControladorCliente() {
@@ -253,6 +258,7 @@ public class ControladorCliente implements ConexionServidor.Escucha {
         enviarSeguro(Protocolo.PENDIENTES_AMIGO, yo);
         enviarSeguro(Protocolo.GRUPO_LISTA, yo);   // equipo 3
         enviarSeguro(Protocolo.GRUPO_PENDIENTES, yo);   // equipo 3
+        enviarSeguro(Protocolo.GRUPO_INVITACIONES, yo); // equipo 3
     }
 
     // =====================================================================
@@ -306,6 +312,32 @@ public class ControladorCliente implements ConexionServidor.Escucha {
     public void pedirGrupos() {
         if (usuarioActual == null) return;
         enviarSeguro(Protocolo.GRUPO_LISTA, usuarioActual);
+    }
+
+    /** Crea un grupo: yo + los invitados (minimo 2 para llegar a 3 personas). */
+    public void crearGrupo(String nombre, List<String> invitados) {
+        if (usuarioActual == null) return;
+        enviarSeguro(Protocolo.GRUPO_CREAR, usuarioActual, nombre, String.join(",", invitados));
+    }
+
+    public void responderInvitacionGrupo(int grupoId, boolean aceptar) {
+        if (usuarioActual == null) return;
+        enviarSeguro(Protocolo.GRUPO_RESPONDER, usuarioActual, String.valueOf(grupoId),
+                aceptar ? Protocolo.ACEPTA : Protocolo.RECHAZA);
+    }
+
+    public void pedirInvitacionesGrupo() {
+        if (usuarioActual == null) return;
+        enviarSeguro(Protocolo.GRUPO_INVITACIONES, usuarioActual);
+    }
+
+    public synchronized List<InvitacionGrupo> getInvitacionesGrupo() {
+        return new ArrayList<>(invitacionesGrupo);
+    }
+
+    public synchronized boolean hayInvitacionGrupo(int grupoId) {
+        for (InvitacionGrupo inv : invitacionesGrupo) if (inv.id() == grupoId) return true;
+        return false;
     }
 
     public void pedirIntegrantes(int grupoId) {
@@ -461,6 +493,7 @@ public class ControladorCliente implements ConexionServidor.Escucha {
         ventanasIntegrantes.clear();
         chatsGrupo.clear();
         pendientesPorGrupo.clear();
+        invitacionesGrupo.clear();
         avisoGruposMostrado = false;
     }
 
@@ -815,6 +848,46 @@ public class ControladorCliente implements ConexionServidor.Escucha {
                 v.alCargarIntegrantes(campo(p, 2), integrantes, Protocolo.leerListaUsuarios(campo(p, 4)));
                 break;
             }
+            case Protocolo.GRUPO_CREAR: {
+                // OK|GRUPO_CREAR|id|nombre
+                pedirGrupos();
+                avisar("Grupo creado", "Se creó el grupo \"" + campo(p, 2) + "\". Ya puedes escribir en él;"
+                        + " los invitados lo verán completo cuando acepten.", false);
+                break;
+            }
+            case Protocolo.GRUPO_RESPONDER: {
+                // OK|GRUPO_RESPONDER|id|nombre|ACEPTA o RECHAZA|1 o 0
+                int id = idGrupo(campo(p, 1));
+                String nombre = campo(p, 2);
+                synchronized (this) {
+                    invitacionesGrupo.removeIf(inv -> inv.id() == id);
+                }
+                pedirGrupos();
+                if (Protocolo.ACEPTA.equals(campo(p, 3))) {
+                    enviarSeguro(Protocolo.GRUPO_PENDIENTES, usuarioActual);
+                    avisar("Te uniste al grupo", "Ya eres integrante de \"" + nombre + "\"."
+                            + " Abre su chat para ver todo el historial.", false);
+                } else {
+                    avisar("Invitación rechazada", "1".equals(campo(p, 4))
+                            ? "Rechazaste la invitación a \"" + nombre + "\". El grupo quedó con menos de "
+                              + Protocolo.MIN_INTEGRANTES_GRUPO + " personas y se eliminó."
+                            : "Rechazaste la invitación a \"" + nombre + "\".", false);
+                }
+                actualizarVista();
+                break;
+            }
+            case Protocolo.GRUPO_INVITACIONES: {
+                // OK|GRUPO_INVITACIONES|id|nombre|invitadoPor|...
+                synchronized (this) {
+                    invitacionesGrupo.clear();
+                    for (int i = 1; i + 1 < p.cantidadCampos(); i += 3) {
+                        int id = idGrupo(p.getCampo(i));
+                        if (id > 0) invitacionesGrupo.add(new InvitacionGrupo(id, p.getCampo(i + 1), campo(p, i + 2)));
+                    }
+                }
+                actualizarVista();
+                break;
+            }
             case Protocolo.GRUPO_AGREGAR: {
                 // OK|GRUPO_AGREGAR|id|invitado
                 int id = idGrupo(campo(p, 1));
@@ -994,7 +1067,23 @@ public class ControladorCliente implements ConexionServidor.Escucha {
             }
             case Protocolo.GRUPO_LEIDO:
             case Protocolo.GRUPO_PENDIENTES:
+            case Protocolo.GRUPO_INVITACIONES:
                 break; // no afecta lo que ve el usuario
+            case Protocolo.GRUPO_CREAR:
+                avisar("No se creó el grupo", motivo, true);
+                break;
+            case Protocolo.GRUPO_RESPONDER: {
+                // ERROR|GRUPO_RESPONDER|motivo|id : la invitacion ya no existe (o el grupo se borro)
+                int id = idGrupo(campo(p, 2));
+                synchronized (this) {
+                    invitacionesGrupo.removeIf(inv -> inv.id() == id);
+                }
+                pedirInvitacionesGrupo();
+                pedirGrupos();
+                avisar("Invitación a grupo", motivo, true);
+                actualizarVista();
+                break;
+            }
             case Protocolo.GRUPO_INTEGRANTES:
             case Protocolo.GRUPO_AGREGAR:
             case Protocolo.GRUPO_SALIR: {
@@ -1083,9 +1172,14 @@ public class ControladorCliente implements ConexionServidor.Escucha {
             // ---------------- Equipo 3 ----------------
             case Protocolo.GRUPO_INVITACION: {
                 // EVENTO|GRUPO_INVITACION|id|nombre|quienInvita
-                // TODO (invitaciones): agregarla a la lista de invitaciones pendientes
+                int id = idGrupo(quien);
+                synchronized (this) {
+                    if (id > 0 && !hayInvitacionGrupo(id)) {
+                        invitacionesGrupo.add(new InvitacionGrupo(id, campo(p, 2), campo(p, 3)));
+                    }
+                }
                 avisar("Invitación a un grupo", campo(p, 3) + " te invitó al grupo \""
-                        + campo(p, 2) + "\".", false);
+                        + campo(p, 2) + "\".\nRespóndele en Grupos > Invitaciones.", false);
                 actualizarVista();
                 break;
             }
@@ -1102,6 +1196,7 @@ public class ControladorCliente implements ConexionServidor.Escucha {
                 String motivo = campo(p, 3);
                 synchronized (this) {
                     grupos.removeIf(g -> g.id() == id);
+                    invitacionesGrupo.removeIf(inv -> inv.id() == id);
                 }
                 String texto = "El grupo \"" + nombre + "\" se eliminó automáticamente.\n" + motivo;
                 // Se cierran su chat y su ventana de integrantes; si no habia ninguna, aviso general.

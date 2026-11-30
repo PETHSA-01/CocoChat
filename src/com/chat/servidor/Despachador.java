@@ -192,6 +192,23 @@ public class Despachador {
                     return "Recibi una peticion de la lista de grupos de " + p.getCampo(0);
                 }
                 break;
+            case Protocolo.GRUPO_CREAR:
+                if (p.tieneCampos(3)) {
+                    return "Recibi una peticion de " + p.getCampo(0) + " para crear el grupo \""
+                            + p.getCampo(1) + "\" invitando a: " + p.getCampo(2);
+                }
+                break;
+            case Protocolo.GRUPO_RESPONDER:
+                if (p.tieneCampos(3)) {
+                    return "Recibi la respuesta de " + p.getCampo(0) + " a la invitacion del grupo "
+                            + p.getCampo(1) + ": " + p.getCampo(2);
+                }
+                break;
+            case Protocolo.GRUPO_INVITACIONES:
+                if (p.tieneCampos(1)) {
+                    return "Recibi una peticion de las invitaciones a grupos de " + p.getCampo(0);
+                }
+                break;
             case Protocolo.GRUPO_INTEGRANTES:
                 if (p.tieneCampos(2)) {
                     return "Recibi una peticion de " + p.getCampo(0)

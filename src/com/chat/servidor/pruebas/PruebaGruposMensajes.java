@@ -21,7 +21,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * RESTRICCIONES Y ELIMINACION AUTOMATICA, por sockets, con el servidor y la
  * base de datos de verdad.
  *
- * Como GRUPO_CREAR y GRUPO_RESPONDER todavia no estan, los grupos se crean y
+ * Para ir directo a lo que prueba este archivo, los grupos se crean y
  * las invitaciones se aceptan directo con GrupoDAO (igual que PruebaGrupos).
  *
  * Necesita MySQL encendido. Usa usuarios pgrpm_... y los borra al empezar.

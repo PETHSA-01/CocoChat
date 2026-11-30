@@ -94,9 +94,25 @@ public final class Protocolo {
     // Los errores de grupo llevan el id al final: ERROR|ACCION|motivo|id
     // (la tabla completa esta en bd/LEEME-GRUPOS.txt)
 
-    // --- Creacion e invitaciones (borrador, que lo ajuste quien le toca) ---
+    // --- Creacion e invitaciones ---
+    /**
+     * GRUPO_CREAR|usuario|nombre|ana,beto   (minimo 2 invitados: creador + 2 = 3)
+     *   -> OK|GRUPO_CREAR|id|nombre
+     * A cada invitado: EVENTO|GRUPO_INVITACION|id|nombre|creador
+     */
     public static final String GRUPO_CREAR = "GRUPO_CREAR";
+    /**
+     * GRUPO_RESPONDER|usuario|id|ACEPTA o RECHAZA
+     *   -> OK|GRUPO_RESPONDER|id|nombre|ACEPTA o RECHAZA|1 si el grupo se elimino, 0 si sigue
+     * A los integrantes: EVENTO|GRUPO_INTEGRANTE|id|usuario|ENTRO o RECHAZO
+     * Si al rechazar quedan menos de 3: EVENTO|GRUPO_ELIMINADO|id|nombre|motivo
+     */
     public static final String GRUPO_RESPONDER = "GRUPO_RESPONDER";
+    /**
+     * GRUPO_INVITACIONES|usuario  (mis invitaciones pendientes, tambien las que llegaron estando desconectado)
+     *   -> OK|GRUPO_INVITACIONES|id|nombre|invitadoPor|id|nombre|invitadoPor...
+     */
+    public static final String GRUPO_INVITACIONES = "GRUPO_INVITACIONES";
     // --- Mensajeria e historial ---
     /**
      * GRUPO_MENSAJE|usuario|id|texto   (solo integrantes, texto de 1 a MAX_MENSAJE)

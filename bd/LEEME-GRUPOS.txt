@@ -35,7 +35,7 @@ Mensajes           guardarMensaje(id, emisor, texto) -> idMensaje
                    marcarLeido(id, usuario), pendientesPorGrupo(usuario) -> {idGrupo: cantidad}
 
 ESTADO DEL EQUIPO 3
-  1. Creacion de grupos e invitaciones ..... PENDIENTE (GRUPO_CREAR, GRUPO_RESPONDER)
+  1. Creacion de grupos e invitaciones ..... LISTO
   2. Administracion de integrantes ......... LISTO
   3. Mensajeria grupal e historial ......... LISTO
   4. Restricciones y eliminacion automatica  LISTO
@@ -124,3 +124,20 @@ PARA LA PARTE 1 (CREACION E INVITACIONES)
   (y luego revisarMinimo). El cliente ya escucha esos eventos.
 - Despues de crear un grupo o aceptar una invitacion, llamen
   ControladorCliente.getInstancia().pedirGrupos() para que aparezca en la seccion Grupos.
+
+YA ESTA HECHO - CREACION DE GRUPOS E INVITACIONES
+- Servidor (ManejadorGrupos, seccion 1): GRUPO_CREAR, GRUPO_RESPONDER y
+  GRUPO_INVITACIONES. Al rechazar llama revisarMinimo(...): si quedan menos
+  de 3 (contando pendientes) el grupo se borra solo y se avisa a todos.
+- Cliente: en Grupos hay botones "Crear grupo" (nombre + minimo 2 invitados)
+  e "Invitaciones (n)" (aceptar o rechazar). Las invitaciones que llegan
+  estando desconectado aparecen al iniciar sesion.
+- Prueba: src/com/chat/servidor/pruebas/PruebaGruposCrear.java (34 pruebas).
+
+PROTOCOLO - CREACION E INVITACIONES (errores: ERROR|ACCION|motivo|id)
+GRUPO_CREAR|usuario|nombre|ana,beto      OK|GRUPO_CREAR|id|nombre
+   A cada invitado:  EVENTO|GRUPO_INVITACION|id|nombre|creador
+GRUPO_RESPONDER|usuario|id|ACEPTA o RECHAZA
+                                         OK|GRUPO_RESPONDER|id|nombre|decision|1 (se elimino) o 0
+   A los integrantes: EVENTO|GRUPO_INTEGRANTE|id|usuario|ENTRO o RECHAZO
+GRUPO_INVITACIONES|usuario               OK|GRUPO_INVITACIONES|id|nombre|invitadoPor|...

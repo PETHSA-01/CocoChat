@@ -15,7 +15,8 @@ import java.util.Map;
  *
  * Este archivo lo compartimos los del equipo 3. Cada quien llena SU seccion:
  *
- *   1. Creacion de grupos e invitaciones .... GRUPO_CREAR, GRUPO_RESPONDER       (pendiente)
+ *   1. Creacion de grupos e invitaciones .... GRUPO_CREAR, GRUPO_RESPONDER,
+ *                                             GRUPO_INVITACIONES                  (LISTO)
  *   2. Administracion de integrantes ........ GRUPO_INTEGRANTES, GRUPO_AGREGAR,
  *                                             GRUPO_SALIR                         (LISTO)
  *   3. Mensajeria grupal e historial ........ GRUPO_MENSAJE, GRUPO_HISTORIAL,
@@ -75,6 +76,7 @@ public class ManejadorGrupos implements ManejadorAccion {
             // 1. Creacion e invitaciones
             case Protocolo.GRUPO_CREAR:
             case Protocolo.GRUPO_RESPONDER:
+            case Protocolo.GRUPO_INVITACIONES:
             // 2. Administracion de integrantes
             case Protocolo.GRUPO_INTEGRANTES:
             case Protocolo.GRUPO_AGREGAR:
@@ -99,7 +101,7 @@ public class ManejadorGrupos implements ManejadorAccion {
                     manejarLista(p, cliente);
                     break;
 
-                // ---------- 1. Creacion e invitaciones (pendiente) ----------
+                // ---------- 1. Creacion e invitaciones ----------
                 case Protocolo.GRUPO_CREAR:
                     synchronized (CANDADO_GRUPOS) {
                         manejarCrear(p, cliente);
@@ -109,6 +111,9 @@ public class ManejadorGrupos implements ManejadorAccion {
                     synchronized (CANDADO_GRUPOS) {
                         manejarResponder(p, cliente);
                     }
+                    break;
+                case Protocolo.GRUPO_INVITACIONES:
+                    manejarInvitaciones(p, cliente);
                     break;
 
                 // ---------- 2. Administracion de integrantes ----------
@@ -174,33 +179,138 @@ public class ManejadorGrupos implements ManejadorAccion {
     }
 
     // =====================================================================
-    //  1. CREACION DE GRUPOS E INVITACIONES  (le toca a: ________)
+    //  1. CREACION DE GRUPOS E INVITACIONES
     // =====================================================================
 
     /**
-     * GRUPO_CREAR|usuario|nombre|ana,beto
-     * TODO equipo 3:
-     *  - validar nombre (no vacio, max GrupoDAO.MAX_NOMBRE) e invitados (existen, sin repetir, no yo)
-     *  - minimo: creador + invitados >= Protocolo.MIN_INTEGRANTES_GRUPO (o sea, 2 invitados)
-     *  - grupoDAO.crearGrupo(nombre, yo, invitados)
-     *  - a cada invitado conectado: EVENTO|GRUPO_INVITACION|id|nombre|yo
+     * GRUPO_CREAR|usuario|nombre|ana,beto  -> OK|GRUPO_CREAR|id|nombre
+     *
+     * Regla del profe: minimo 3 personas y las invitaciones CUENTAN como persona,
+     * asi que el creador + 2 invitados ya forman el grupo. El creador queda como
+     * ADMIN (integrante) y cada invitado como PENDIENTE hasta que responda.
      */
     private void manejarCrear(Peticion p, ManejadorCliente cliente) throws SQLException {
-        error(cliente, p.getAccion(), "Crear grupos todavia no esta disponible", "");
+        final String accion = Protocolo.GRUPO_CREAR;
+        if (!p.tieneCampos(3)) {
+            error(cliente, accion, "Faltan datos para crear el grupo", "");
+            return;
+        }
+        String yo = cliente.getUsuario();
+        if (!p.getCampo(0).equals(yo)) {
+            error(cliente, accion, "No puedes hacer esto en nombre de otro usuario", "");
+            return;
+        }
+        String nombre = p.getCampo(1).trim();
+        if (nombre.isEmpty()) {
+            error(cliente, accion, "Escribe un nombre para el grupo", "");
+            return;
+        }
+        if (nombre.length() > GrupoDAO.MAX_NOMBRE) {
+            error(cliente, accion, "El nombre del grupo puede tener maximo "
+                    + GrupoDAO.MAX_NOMBRE + " caracteres", "");
+            return;
+        }
+
+        // Invitados: sin repetir y sin contarme a mi
+        List<String> invitados = new ArrayList<>();
+        for (String trozo : p.getCampo(2).split(",")) {
+            String invitado = trozo.trim();
+            if (invitado.isEmpty() || invitados.contains(invitado)) continue;
+            if (invitado.equals(yo)) {
+                error(cliente, accion, "No puedes invitarte a ti mismo", "");
+                return;
+            }
+            if (!Protocolo.esNombreValido(invitado)) {
+                error(cliente, accion, "El nombre de usuario " + invitado + " no es valido", "");
+                return;
+            }
+            if (!usuarioDAO.existe(invitado)) {
+                error(cliente, accion, "El usuario " + invitado + " no existe", "");
+                return;
+            }
+            invitados.add(invitado);
+        }
+        int minimoInvitados = Protocolo.MIN_INTEGRANTES_GRUPO - 1;
+        if (invitados.size() < minimoInvitados) {
+            error(cliente, accion, "Un grupo necesita minimo " + Protocolo.MIN_INTEGRANTES_GRUPO
+                    + " personas: tu y al menos " + minimoInvitados + " invitados", "");
+            return;
+        }
+
+        int id = grupoDAO.crearGrupo(nombre, yo, invitados);
+        cliente.getLog().registrar(yo + " creo el grupo \"" + nombre + "\" (id " + id
+                + ") e invito a: " + String.join(", ", invitados));
+        cliente.enviar(Protocolo.ok(accion, String.valueOf(id), nombre));
+
+        // A cada invitado conectado le llega su invitacion en vivo; los
+        // desconectados la ven al entrar (GRUPO_INVITACIONES).
+        for (String invitado : invitados) {
+            cliente.getClientes().enviarA(invitado,
+                    Protocolo.evento(Protocolo.GRUPO_INVITACION, String.valueOf(id), nombre, yo));
+        }
     }
 
     /**
      * GRUPO_RESPONDER|usuario|id|ACEPTA o RECHAZA
-     * TODO equipo 3:
-     *  - ACEPTA: grupoDAO.aceptarInvitacion(id, yo) y avisar a los integrantes con
-     *        avisarGrupo(id, Protocolo.evento(Protocolo.GRUPO_INTEGRANTE, id, yo, Protocolo.ENTRO), yo)
-     *    (asi se actualiza la ventana de Integrantes de los demas)
-     *  - RECHAZA: grupoDAO.borrarInvitacion(id, yo), avisar GRUPO_INTEGRANTE ... RECHAZO
-     *        y DESPUES llamar revisarMinimo(id, nombre, yo + " rechazo la invitacion", cliente)
-     *        (si queda con menos de 3 se borra el grupo solo).
+     *   -> OK|GRUPO_RESPONDER|id|nombre|decision|1 (se elimino) o 0 (sigue)
+     *
+     * ACEPTA: pasa a integrante y vera TODO el historial desde la creacion.
+     * RECHAZA: se borra su invitacion; si el grupo queda con menos de 3
+     * personas (contando pendientes) se elimina solo y se avisa a todos.
      */
     private void manejarResponder(Peticion p, ManejadorCliente cliente) throws SQLException {
-        error(cliente, p.getAccion(), "Responder invitaciones todavia no esta disponible", campo(p, 1));
+        final String accion = Protocolo.GRUPO_RESPONDER;
+        Integer id = validarGrupo(p, cliente, accion, 3);
+        if (id == null) return;
+        String yo = cliente.getUsuario();
+        String decision = p.getCampo(2).trim();
+
+        if (!Protocolo.ACEPTA.equals(decision) && !Protocolo.RECHAZA.equals(decision)) {
+            error(cliente, accion, "La respuesta debe ser ACEPTA o RECHAZA", id);
+            return;
+        }
+        if (!grupoDAO.tieneInvitacion(id, yo)) {
+            error(cliente, accion, grupoDAO.esIntegrante(id, yo)
+                    ? "Ya eres integrante de este grupo"
+                    : "No tienes una invitacion pendiente a este grupo", id);
+            return;
+        }
+        String nombre = grupoDAO.nombreGrupo(id);
+
+        if (Protocolo.ACEPTA.equals(decision)) {
+            grupoDAO.aceptarInvitacion(id, yo);
+            cliente.getLog().registrar(yo + " acepto la invitacion al grupo \"" + nombre + "\" (id " + id + ")");
+            cliente.enviar(Protocolo.ok(accion, String.valueOf(id), nombre, decision, "0"));
+            avisarGrupo(id, Protocolo.evento(Protocolo.GRUPO_INTEGRANTE, String.valueOf(id), yo,
+                    Protocolo.ENTRO), yo, cliente.getClientes());
+            return;
+        }
+
+        grupoDAO.borrarInvitacion(id, yo);
+        cliente.getLog().registrar(yo + " rechazo la invitacion al grupo \"" + nombre + "\" (id " + id + ")");
+        boolean eliminado = revisarMinimo(id, nombre, yo + " rechazo la invitacion", cliente);
+        cliente.enviar(Protocolo.ok(accion, String.valueOf(id), nombre, decision, eliminado ? "1" : "0"));
+        if (!eliminado) {
+            avisarGrupo(id, Protocolo.evento(Protocolo.GRUPO_INTEGRANTE, String.valueOf(id), yo,
+                    Protocolo.RECHAZO), yo, cliente.getClientes());
+        }
+    }
+
+    /** GRUPO_INVITACIONES|usuario -> OK|GRUPO_INVITACIONES|id|nombre|invitadoPor|... */
+    private void manejarInvitaciones(Peticion p, ManejadorCliente cliente) throws SQLException {
+        if (!p.tieneCampos(1) || !p.getCampo(0).equals(cliente.getUsuario())) {
+            error(cliente, p.getAccion(), "Usuario invalido", "");
+            return;
+        }
+        List<GrupoDAO.Invitacion> lista = grupoDAO.listarInvitaciones(cliente.getUsuario());
+        String[] datos = new String[lista.size() * 3];
+        int i = 0;
+        for (GrupoDAO.Invitacion inv : lista) {
+            datos[i++] = String.valueOf(inv.grupoId);
+            datos[i++] = inv.nombreGrupo;
+            datos[i++] = inv.invitadoPor == null ? "" : inv.invitadoPor;
+        }
+        cliente.enviar(Protocolo.ok(Protocolo.GRUPO_INVITACIONES, datos));
     }
 
     // =====================================================================
