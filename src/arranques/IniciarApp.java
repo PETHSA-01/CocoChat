@@ -10,7 +10,7 @@ import Interfaces.Inicio;
 import java.io.IOException;
 import javax.swing.SwingUtilities;
 
-public class ClaseNacaYEstupidaParaProbarInterfaces {
+public class IniciarApp {
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
             VentanaLog log = new VentanaLog();
@@ -20,7 +20,9 @@ public class ClaseNacaYEstupidaParaProbarInterfaces {
             ConexionBD.inicializar(log);
             servidor.getDespachador().registrar(new ManejadorAuth());
             servidor.getDespachador().registrar(new ManejadorChats());
-            servidor.getDespachador().registrar(new ManejadorGrupos());
+            ManejadorGrupos grupos = new ManejadorGrupos();
+            servidor.getDespachador().registrar(grupos);
+            grupos.limpiarGruposIncompletos(log);
             Runtime.getRuntime().addShutdownHook(new Thread(servidor::detener));
 
             try {

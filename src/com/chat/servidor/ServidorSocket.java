@@ -146,7 +146,9 @@ public class ServidorSocket {
                 ConexionBD.inicializar(ventana);                                // equipo 1: crea BD y tablas
                 servidor.getDespachador().registrar(new ManejadorAuth());       // equipo 1
                 servidor.getDespachador().registrar(new ManejadorChats());      // equipo 2
-                servidor.getDespachador().registrar(new ManejadorGrupos());     // equipo 3
+                ManejadorGrupos grupos = new ManejadorGrupos();
+                servidor.getDespachador().registrar(grupos);                   // equipo 3
+                grupos.limpiarGruposIncompletos(ventana);                      // equipo 3: borra grupos con menos de 3
 
                 try {
                     servidor.iniciar();

@@ -151,6 +151,27 @@ public class GrupoDAO {
         }
     }
 
+    /**
+     * Ids de los grupos con menos de "minimo" personas (integrantes + invitaciones
+     * pendientes), incluidos los que se quedaron sin nadie. Sirve para limpiar al
+     * arrancar el servidor grupos que quedaron incompletos.
+     */
+    public List<Integer> gruposConMenosDe(int minimo) throws SQLException {
+        String sql = "SELECT g.id FROM grupos g LEFT JOIN grupo_miembros m ON m.grupo_id = g.id"
+                + " GROUP BY g.id HAVING COUNT(m.usuario) < ? ORDER BY g.id";
+        List<Integer> ids = new ArrayList<>();
+        try (Connection con = ConexionBD.obtener();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setInt(1, minimo);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    ids.add(rs.getInt(1));
+                }
+            }
+        }
+        return ids;
+    }
+
     public boolean existeGrupo(int grupoId) throws SQLException {
         return existe("SELECT 1 FROM grupos WHERE id = ?", grupoId);
     }

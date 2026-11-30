@@ -210,6 +210,29 @@ public class Despachador {
                             + " para salir del grupo " + p.getCampo(1);
                 }
                 break;
+            case Protocolo.GRUPO_MENSAJE:
+                if (p.tieneCampos(3)) {
+                    return "Recibi un mensaje de " + p.getCampo(0)
+                            + " para el grupo " + p.getCampo(1) + ": " + p.getCampo(2);
+                }
+                break;
+            case Protocolo.GRUPO_HISTORIAL:
+                if (p.tieneCampos(2)) {
+                    return "Recibi una peticion de " + p.getCampo(0)
+                            + " para cargar el historial del grupo " + p.getCampo(1);
+                }
+                break;
+            case Protocolo.GRUPO_LEIDO:
+                if (p.tieneCampos(2)) {
+                    return "Recibi aviso de " + p.getCampo(0)
+                            + " de que leyo los mensajes del grupo " + p.getCampo(1);
+                }
+                break;
+            case Protocolo.GRUPO_PENDIENTES:
+                if (p.tieneCampos(1)) {
+                    return "Recibi una peticion de mensajes de grupo pendientes de " + p.getCampo(0);
+                }
+                break;
             default:
                 break;
         }

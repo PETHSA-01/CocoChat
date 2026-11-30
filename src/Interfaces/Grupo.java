@@ -15,7 +15,7 @@ import javax.swing.JOptionPane;
  * Seccion «Grupos» (Opcion 3 del profe) - EQUIPO 3.
  *
  * Muestra los grupos en los que soy integrante. Al hacer clic en uno:
- *   - Abrir chat ......... TODO (mensajeria grupal e historial)
+ *   - Abrir chat ......... chat del grupo con todo su historial (VentanaChatGrupo)
  *   - Integrantes ........ ver integrantes, agregar (solo el creador) y salir
  *
  * TODO (creacion e invitaciones): boton "Crear grupo" e "Invitaciones (n)",
@@ -37,8 +37,13 @@ public class Grupo extends VentanaBase {
     private void cargarDesdeControlador() {
         grupos.clear();
         grupoDeCard.clear();
-        for (GrupoResumen g : ControladorCliente.getInstancia().getGrupos()) {
-            ItemLista item = new ItemLista(g.nombre(), false);
+        ControladorCliente ctrl = ControladorCliente.getInstancia();
+        for (GrupoResumen g : ctrl.getGrupos()) {
+            int cant = ctrl.getPendientesGrupo(g.id());
+            String etiqueta = cant > 0
+                    ? g.nombre() + " (" + cant + (cant == 1 ? " nuevo)" : " nuevos)")
+                    : g.nombre();
+            ItemLista item = new ItemLista(etiqueta, false);
             grupos.add(item);
             grupoDeCard.put(item, g);
         }
@@ -85,9 +90,7 @@ public class Grupo extends VentanaBase {
                 opciones[0]);
 
         if (op == 0) {
-            // TODO (mensajeria grupal): abrir la ventana de chat del grupo g.id()
-            JOptionPane.showMessageDialog(this, "El chat de grupo todavía no está disponible.",
-                    "Grupos", JOptionPane.INFORMATION_MESSAGE);
+            VentanaChatGrupo.abrir(g.id(), g.nombre());
         } else if (op == 1) {
             VentanaIntegrantes.abrir(g.id(), g.nombre());
         }

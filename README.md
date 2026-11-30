@@ -25,7 +25,7 @@ No compartan exportaciones de Workbench: traen `utf8mb4_0900_ai_ci` y en XAMPP f
 |---|---|---|---|---|---|
 | 1 Auth e infraestructura | `ManejadorAuth`, `ServidorSocket`, `ManejadorCliente`, `Despachador`, `ClientesConectados` | `UsuarioDAO`, `ConexionBD` | `Inicio`, `Registro`, `Recuperar`, `ConexionServidor` | `PruebaAuth`, `PruebaServidor` | `bd/LEEME-AUTH.txt` |
 | 2 Chats y amistades | `ManejadorChats` | `ChatDAO` | `Amigos`, `Descubrir`, `VentanaChat`, `ControladorCliente` | `PruebaChats` | `bd/LEEME-CHATS.txt` |
-| 3 Grupos | `ManejadorGrupos` (por hacer) | `GrupoDAO` | `Grupo` | `PruebaGruposBD` | `bd/LEEME-GRUPOS.txt` |
+| 3 Grupos | `ManejadorGrupos` | `GrupoDAO` | `Grupo`, `VentanaIntegrantes`, `VentanaChatGrupo` | `PruebaGrupos`, `PruebaGruposMensajes`, `PruebaGruposBD` | `bd/LEEME-GRUPOS.txt` |
 
 Archivos compartidos (cambiar solo avisando a los demás): `Protocolo.java`, `ServidorSocket.main`, `ConexionBD.inicializar`, `Despachador.describir`, `VentanaBase.java`, `bd/cocochat.sql`.
 Cada quien agrega sus líneas en **su sección** de esos archivos para que Git no marque conflictos.

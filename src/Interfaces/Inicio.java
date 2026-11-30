@@ -632,7 +632,7 @@ void volver(Rectangle bounds) {
      * Punto de entrada para probar únicamente esta ventana (Run File en NetBeans).
      * {@code invokeLater} garantiza que Swing se construya en el EDT. En la
      * aplicación completa se usa
-     * {@code arranques.ClaseNacaYEstupidaParaProbarInterfaces}, que además
+     * {@code arranques.IniciarApp}, que además
      * levanta el servidor y la ventana de log antes de mostrar este inicio.
      */
     public static void main(String[] args) {

@@ -97,8 +97,23 @@ public final class Protocolo {
     // --- Creacion e invitaciones (borrador, que lo ajuste quien le toca) ---
     public static final String GRUPO_CREAR = "GRUPO_CREAR";
     public static final String GRUPO_RESPONDER = "GRUPO_RESPONDER";
-    // --- Mensajeria e historial (borrador, que lo ajuste quien le toca) ---
+    // --- Mensajeria e historial ---
+    /**
+     * GRUPO_MENSAJE|usuario|id|texto   (solo integrantes, texto de 1 a MAX_MENSAJE)
+     *   -> OK|GRUPO_MENSAJE|id|texto
+     * A los demas integrantes conectados: GRUPO_MENSAJE|emisor|id|texto
+     * (los desconectados lo ven en el historial y como pendiente al entrar)
+     */
     public static final String GRUPO_MENSAJE = "GRUPO_MENSAJE";
+    /**
+     * GRUPO_HISTORIAL|usuario|id   (todo desde la creacion; tambien lo marca como leido)
+     *   -> OK|GRUPO_HISTORIAL|id|emisor|texto|hora|emisor|texto|hora...
+     */
+    public static final String GRUPO_HISTORIAL = "GRUPO_HISTORIAL";
+    /** GRUPO_LEIDO|usuario|id -> OK|GRUPO_LEIDO|id  (el chat estaba abierto cuando llego un mensaje) */
+    public static final String GRUPO_LEIDO = "GRUPO_LEIDO";
+    /** GRUPO_PENDIENTES|usuario -> OK|GRUPO_PENDIENTES|id:n,id:n  (mensajes sin leer por grupo) */
+    public static final String GRUPO_PENDIENTES = "GRUPO_PENDIENTES";
 
     // --- Lista de mis grupos (comun para todos) ---
     /** GRUPO_LISTA|usuario -> OK|GRUPO_LISTA|id|nombre|rol|id|nombre|rol... */

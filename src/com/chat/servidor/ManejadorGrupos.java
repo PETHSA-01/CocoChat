@@ -18,8 +18,10 @@ import java.util.Map;
  *   1. Creacion de grupos e invitaciones .... GRUPO_CREAR, GRUPO_RESPONDER       (pendiente)
  *   2. Administracion de integrantes ........ GRUPO_INTEGRANTES, GRUPO_AGREGAR,
  *                                             GRUPO_SALIR                         (LISTO)
- *   3. Mensajeria grupal e historial ........ GRUPO_MENSAJE, ...                 (pendiente)
- *   4. Restricciones y eliminacion automatica  revisarMinimo(...)                 (version base lista)
+ *   3. Mensajeria grupal e historial ........ GRUPO_MENSAJE, GRUPO_HISTORIAL,
+ *                                             GRUPO_LEIDO, GRUPO_PENDIENTES       (LISTO)
+ *   4. Restricciones y eliminacion automatica  revisarMinimo(...),
+ *                                             limpiarGruposIncompletos(...)       (LISTO)
  *
  * Comun para todos (ya funciona): GRUPO_LISTA, validaciones, avisarGrupo(...).
  *
@@ -79,6 +81,9 @@ public class ManejadorGrupos implements ManejadorAccion {
             case Protocolo.GRUPO_SALIR:
             // 3. Mensajeria e historial
             case Protocolo.GRUPO_MENSAJE:
+            case Protocolo.GRUPO_HISTORIAL:
+            case Protocolo.GRUPO_LEIDO:
+            case Protocolo.GRUPO_PENDIENTES:
                 return true;
             default:
                 return false;
@@ -121,9 +126,22 @@ public class ManejadorGrupos implements ManejadorAccion {
                     }
                     break;
 
-                // ---------- 3. Mensajeria e historial (pendiente) ----------
+                // ---------- 3. Mensajeria e historial ----------
                 case Protocolo.GRUPO_MENSAJE:
-                    manejarMensaje(p, cliente);
+                    // Con candado: asi un mensaje no se cruza con la eliminacion del grupo
+                    // (o se guarda antes de borrarlo, o recibe "El grupo ya no existe").
+                    synchronized (CANDADO_GRUPOS) {
+                        manejarMensaje(p, cliente);
+                    }
+                    break;
+                case Protocolo.GRUPO_HISTORIAL:
+                    manejarHistorial(p, cliente);
+                    break;
+                case Protocolo.GRUPO_LEIDO:
+                    manejarLeido(p, cliente);
+                    break;
+                case Protocolo.GRUPO_PENDIENTES:
+                    manejarPendientes(p, cliente);
                     break;
 
                 default:
@@ -317,20 +335,101 @@ public class ManejadorGrupos implements ManejadorAccion {
     }
 
     // =====================================================================
-    //  3. MENSAJERIA GRUPAL E HISTORIAL  (le toca a: ________)
+    //  3. MENSAJERIA GRUPAL E HISTORIAL
     // =====================================================================
 
-    /**
-     * GRUPO_MENSAJE|usuario|id|texto
-     * TODO equipo 3:
-     *  - validar: integrante, texto no vacio, max Protocolo.MAX_MENSAJE
-     *  - grupoDAO.guardarMensaje(id, yo, texto)
-     *  - avisarGrupo(id, Protocolo.armar(Protocolo.GRUPO_MENSAJE, yo, id, texto), yo, cliente.getClientes())
-     *  - cliente.getLog().registrar(...) con el texto completo (el profe lo quiere ver)
-     *  - Historial: grupoDAO.historial(id) (agreguen GRUPO_HISTORIAL a Protocolo)
-     */
     private void manejarMensaje(Peticion p, ManejadorCliente cliente) throws SQLException {
-        error(cliente, p.getAccion(), "Los mensajes de grupo todavia no estan disponibles", campo(p, 1));
+        final String accion = Protocolo.GRUPO_MENSAJE;
+        Integer id = validarGrupo(p, cliente, accion, 3);
+        if (id == null) return;
+        String yo = cliente.getUsuario();
+        String texto = p.getCampo(2);
+
+        if (!grupoDAO.esIntegrante(id, yo)) {
+            error(cliente, accion, grupoDAO.tieneInvitacion(id, yo)
+                    ? "Primero acepta la invitacion para escribir en este grupo"
+                    : "No eres integrante de este grupo", id);
+            return;
+        }
+        if (texto.trim().isEmpty()) {
+            error(cliente, accion, "El mensaje no puede estar vacio", id);
+            return;
+        }
+        if (texto.length() > Protocolo.MAX_MENSAJE) {
+            error(cliente, accion, "El mensaje es demasiado largo (maximo "
+                    + Protocolo.MAX_MENSAJE + " caracteres)", id);
+            return;
+        }
+
+        grupoDAO.guardarMensaje(id, yo, texto);
+        String paquete = Protocolo.armar(Protocolo.GRUPO_MENSAJE, yo, String.valueOf(id), texto);
+        List<String> enVivo = new ArrayList<>();
+        List<String> pendientes = new ArrayList<>();
+        ClientesConectados conectados = cliente.getClientes();
+        for (String integrante : grupoDAO.listarIntegrantes(id).keySet()) {
+            if (integrante.equals(yo)) continue;
+            if (conectados.enviarA(integrante, paquete)) {
+                enVivo.add(integrante);
+            } else {
+                pendientes.add(integrante);
+            }
+        }
+        cliente.getLog().registrar("Guarde mensaje de GRUPO \"" + grupoDAO.nombreGrupo(id) + "\" (id " + id
+                + ") de " + yo + ": " + texto
+                + " | entregado a: " + (enVivo.isEmpty() ? "nadie" : String.join(", ", enVivo))
+                + (pendientes.isEmpty() ? "" : " | pendiente para: " + String.join(", ", pendientes)));
+        cliente.enviar(Protocolo.ok(accion, String.valueOf(id), texto));
+    }
+
+    private void manejarHistorial(Peticion p, ManejadorCliente cliente) throws SQLException {
+        final String accion = Protocolo.GRUPO_HISTORIAL;
+        Integer id = validarGrupo(p, cliente, accion, 2);
+        if (id == null) return;
+        String yo = cliente.getUsuario();
+
+        if (!grupoDAO.esIntegrante(id, yo)) {
+            error(cliente, accion, "No eres integrante de este grupo", id);
+            return;
+        }
+        List<GrupoDAO.MensajeGrupo> historial = grupoDAO.historial(id);
+        grupoDAO.marcarLeido(id, yo);
+
+        String[] datos = new String[1 + historial.size() * 3];
+        datos[0] = String.valueOf(id);
+        int i = 1;
+        for (GrupoDAO.MensajeGrupo m : historial) {
+            datos[i++] = m.emisor;
+            datos[i++] = m.contenido;
+            datos[i++] = m.fecha == null ? "" : m.fecha;
+        }
+        cliente.enviar(Protocolo.ok(accion, datos));
+    }
+
+    /** GRUPO_LEIDO|usuario|id -> OK|GRUPO_LEIDO|id */
+    private void manejarLeido(Peticion p, ManejadorCliente cliente) throws SQLException {
+        final String accion = Protocolo.GRUPO_LEIDO;
+        Integer id = validarGrupo(p, cliente, accion, 2);
+        if (id == null) return;
+        if (!grupoDAO.marcarLeido(id, cliente.getUsuario())) {
+            error(cliente, accion, "No eres integrante de este grupo", id);
+            return;
+        }
+        cliente.enviar(Protocolo.ok(accion, String.valueOf(id)));
+    }
+
+    /** GRUPO_PENDIENTES|usuario -> OK|GRUPO_PENDIENTES|id:n,id:n  (sin leer, sin contar los mios) */
+    private void manejarPendientes(Peticion p, ManejadorCliente cliente) throws SQLException {
+        final String accion = Protocolo.GRUPO_PENDIENTES;
+        if (!p.tieneCampos(1) || !p.getCampo(0).equals(cliente.getUsuario())) {
+            error(cliente, accion, "Usuario invalido", "");
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<Integer, Integer> e : grupoDAO.pendientesPorGrupo(cliente.getUsuario()).entrySet()) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(e.getKey()).append(':').append(e.getValue());
+        }
+        cliente.enviar(Protocolo.ok(accion, sb.toString()));
     }
 
     // =====================================================================
@@ -378,6 +477,25 @@ public class ManejadorGrupos implements ManejadorAccion {
                 cliente.getClientes().enviarA(u, aviso);
             }
         }
+    }
+
+    public int limpiarGruposIncompletos(RegistroLog log) {
+        int eliminados = 0;
+        try {
+            synchronized (CANDADO_GRUPOS) {
+                for (int id : grupoDAO.gruposConMenosDe(Protocolo.MIN_INTEGRANTES_GRUPO)) {
+                    String nombre = grupoDAO.nombreGrupo(id);
+                    if (grupoDAO.eliminarGrupo(id)) {
+                        eliminados++;
+                        log.registrar("Elimine automaticamente el grupo \"" + nombre + "\" (id " + id
+                                + ") al arrancar: tenia menos de " + Protocolo.MIN_INTEGRANTES_GRUPO + " personas.");
+                    }
+                }
+            }
+        } catch (SQLException e) {
+            log.registrar("No se pudieron revisar los grupos incompletos: " + e.getMessage());
+        }
+        return eliminados;
     }
 
     // =====================================================================

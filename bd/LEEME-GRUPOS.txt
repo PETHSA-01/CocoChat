@@ -34,42 +34,12 @@ Mensajes           guardarMensaje(id, emisor, texto) -> idMensaje
                    historial(id)  (hora con formato dd/mm HH:mm, igual que el equipo 2)
                    marcarLeido(id, usuario), pendientesPorGrupo(usuario) -> {idGrupo: cantidad}
 
-LES TOCA A USTEDES (servidor)
-1. Confirmar con el profe las REGLAS (minimo de integrantes para crear o
-   mantener el grupo, que pasa si sale el ultimo admin, quien puede invitar
-   o expulsar, si un invitado nuevo ve el historial viejo...). Escribirlas
-   aqui abajo para que todos las conozcan.
-2. Crear src/com/chat/servidor/ManejadorGrupos.java (implements ManejadorAccion),
-   copiando la forma de ManejadorChats: validar TODO en el servidor, usar
-   cliente.getUsuario() (nunca confiar en el usuario que manda el cliente),
-   y mandar EVENTO a los integrantes conectados con cliente.getClientes().enviarA(...).
-3. Quitar el // de esta linea en ServidorSocket.main:
-       // servidor.getDespachador().registrar(new ManejadorGrupos());   // equipo 3
-4. Agregar sus acciones en Protocolo.java (seccion "Equipo 3") y, si quieren
-   mensajes bonitos en el log, sus "case" en Despachador.describir(...).
-5. Mismo largo maximo de mensaje que el equipo 2: Protocolo.MAX_MENSAJE (500).
-
-LES TOCA A USTEDES (cliente)
-- src/Interfaces/Grupo.java ya existe (tiene una card de prueba "Meow" y un
-  TODO para abrir el chat). VentanaChat.java del equipo 2 se puede reutilizar
-  o copiar para el chat del grupo.
-- ControladorCliente.java (equipo 2) es donde el cliente guarda sus listas;
-  ahi pueden agregar la de grupos.
-
-PROTOCOLO - PROPUESTA (ajustenla; en Protocolo.java hoy solo hay un borrador)
-El grupo se identifica por su id (dos grupos pueden llamarse igual).
-GRUPO_CREAR|usuario|nombre|ana,beto        OK|GRUPO_CREAR|id|nombre
-GRUPO_AGREGAR|usuario|id|invitado          OK|GRUPO_AGREGAR|id|invitado
-GRUPO_RESPONDER|usuario|id|ACEPTA o RECHAZA   OK|GRUPO_RESPONDER|id|decision
-GRUPO_SALIR|usuario|id                     OK|GRUPO_SALIR|id
-GRUPO_MENSAJE|usuario|id|texto             OK|GRUPO_MENSAJE|id|texto
-   A los integrantes conectados: GRUPO_MENSAJE|emisor|id|texto
-Posibles nuevas: GRUPO_LISTA, GRUPO_INVITACIONES, GRUPO_INTEGRANTES,
-   GRUPO_HISTORIAL, GRUPO_LEIDO, GRUPO_PENDIENTES, GRUPO_EXPULSAR, GRUPO_ROL
-Eventos sugeridos: EVENTO|GRUPO_INVITACION|id|nombre|quien
-                   EVENTO|GRUPO_INTEGRANTE|id|usuario|ENTRO o SALIO
-                   EVENTO|GRUPO_ELIMINADO|id
-Errores como siempre: ERROR|ACCION|motivo
+ESTADO DEL EQUIPO 3
+  1. Creacion de grupos e invitaciones ..... PENDIENTE (GRUPO_CREAR, GRUPO_RESPONDER)
+  2. Administracion de integrantes ......... LISTO
+  3. Mensajeria grupal e historial ......... LISTO
+  4. Restricciones y eliminacion automatica  LISTO
+  Las 4 partes estan en ManejadorGrupos.java, cada una en su seccion.
 
 REGLAS CONFIRMADAS CON EL PROFE (de lo que dijo en clase)
 - Minimo 3 personas por grupo. Las invitaciones pendientes CUENTAN como persona
@@ -92,10 +62,40 @@ YA ESTA HECHO EN ManejadorGrupos (servidor) - administracion de integrantes
 - avisarGrupo(id, cadena, excepto, conectados): manda algo a los integrantes conectados.
 - Prueba: src/com/chat/servidor/pruebas/PruebaGrupos.java (47 pruebas por sockets).
 
+YA ESTA HECHO - MENSAJERIA GRUPAL E HISTORIAL
+- Servidor (ManejadorGrupos, seccion 3): GRUPO_MENSAJE, GRUPO_HISTORIAL,
+  GRUPO_LEIDO y GRUPO_PENDIENTES (protocolo abajo).
+- El mensaje se GUARDA primero y luego se entrega a los integrantes conectados.
+  Los desconectados lo ven en el historial y les sale aviso al iniciar sesion.
+- Solo integrantes (ya aceptados) escriben, reciben y ven el historial.
+  Un invitado pendiente recibe "Primero acepta la invitacion...".
+- Mismas validaciones que el equipo 2: vacio, solo espacios, mas de 500,
+  en nombre de otro, id invalido, grupo que no existe.
+- El log del servidor muestra el texto completo, a quien se entrego en vivo y
+  para quien quedo pendiente.
+- Cliente: Interfaces/VentanaChatGrupo.java (nueva). Se abre desde Grupos >
+  clic en el grupo > Abrir chat. Carga todo el historial, contador 0/500,
+  boton Integrantes. La card del grupo muestra "(n nuevos)".
+- Prueba: src/com/chat/servidor/pruebas/PruebaGruposMensajes.java (39 pruebas).
+
+YA ESTA HECHO - RESTRICCIONES Y ELIMINACION AUTOMATICA
+- revisarMinimo(...) (de la administracion de integrantes): al salir, si quedan
+  menos de 3 se borra el grupo con sus mensajes y se avisa a todos.
+- limpiarGruposIncompletos(...): al ARRANCAR el servidor borra los grupos que
+  hayan quedado con menos de 3 (por ejemplo si el servidor se apago a la mitad
+  de una salida, o si alguien edito la BD a mano). Lo anota en el log.
+  Se llama en ServidorSocket.main y en el arranque "Servidor + Interfaces".
+- Mensajes con candado: un mensaje nunca se cruza con la eliminacion del grupo
+  (o se guarda antes, o recibe "El grupo ya no existe").
+- Cliente: si el grupo se elimina, salgo, o ya no aparezco en GRUPO_LISTA, se
+  cierran solas sus ventanas de chat e integrantes (el aviso sale una vez).
+  Al cerrar sesion o caerse el servidor tambien se cierran.
+- La parte 1 (GRUPO_RESPONDER) debe llamar revisarMinimo(...) al RECHAZAR.
+
 YA ESTA HECHO EN EL CLIENTE
 - ControladorCliente: lista de grupos (getGrupos), pedirIntegrantes, agregarAGrupo,
   salirDeGrupo y los OK / ERROR / EVENTO de grupos.
-- Interfaces/Grupo.java: cards con los grupos reales; al hacer clic: Abrir chat (TODO) o Integrantes.
+- Interfaces/Grupo.java: cards con los grupos reales; al hacer clic: Abrir chat o Integrantes.
 - Interfaces/VentanaIntegrantes.java: integrantes (rol y conectado), invitaciones
   pendientes, Agregar (solo el creador) y Salir. Se actualiza sola.
 
@@ -110,7 +110,15 @@ GRUPO_SALIR|usuario|id               OK|GRUPO_SALIR|id|nombre|1 (se elimino: sal
    A los demas integrantes: EVENTO|GRUPO_INTEGRANTE|id|usuario|SALIO
    Si se elimino, a todos (integrantes e invitados): EVENTO|GRUPO_ELIMINADO|id|nombre|motivo
 
-PARA QUE LA VENTANA DE INTEGRANTES SE ACTUALICE CON SU PARTE
+PROTOCOLO - MENSAJERIA (ya implementado; errores: ERROR|ACCION|motivo|id)
+GRUPO_MENSAJE|usuario|id|texto       OK|GRUPO_MENSAJE|id|texto
+   A los demas integrantes conectados:  GRUPO_MENSAJE|emisor|id|texto
+GRUPO_HISTORIAL|usuario|id           OK|GRUPO_HISTORIAL|id|emisor|texto|hora|emisor|texto|hora...
+                                     (todo desde la creacion; lo marca como leido)
+GRUPO_LEIDO|usuario|id               OK|GRUPO_LEIDO|id   (chat abierto cuando llego un mensaje)
+GRUPO_PENDIENTES|usuario             OK|GRUPO_PENDIENTES|id:n,id:n   (sin leer, sin contar los mios)
+
+PARA LA PARTE 1 (CREACION E INVITACIONES)
 - Al aceptar una invitacion manden a los integrantes:  EVENTO|GRUPO_INTEGRANTE|id|usuario|ENTRO
 - Al rechazar:                                          EVENTO|GRUPO_INTEGRANTE|id|usuario|RECHAZO
   (y luego revisarMinimo). El cliente ya escucha esos eventos.
