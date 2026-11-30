@@ -80,7 +80,7 @@ public final class ConexionBD {
     }
 
     /**
-     * Crea la base de datos y las tablas del equipo 1 si no existen.
+     * Crea la base de datos y las tablas de los 3 equipos si no existen.
      * Se llama una vez al arrancar el servidor (ver ServidorSocket.main).
      * Devuelve true si todo quedo listo; si no, lo anota en el log.
      */
@@ -95,6 +95,9 @@ public final class ConexionBD {
                 st.executeUpdate(UsuarioDAO.SQL_CREAR_TABLA);
                 st.executeUpdate(ChatDAO.SQL_CREAR_TABLA_AMISTADES);
                 st.executeUpdate(ChatDAO.SQL_CREAR_TABLA_MENSAJES);
+                st.executeUpdate(GrupoDAO.SQL_CREAR_TABLA_GRUPOS);       // equipo 3
+                st.executeUpdate(GrupoDAO.SQL_CREAR_TABLA_MIEMBROS);     // equipo 3
+                st.executeUpdate(GrupoDAO.SQL_CREAR_TABLA_MENSAJES);     // equipo 3
             }
             log.registrar("Base de datos '" + BASE + "' lista en " + HOST + ":" + PUERTO);
             return true;

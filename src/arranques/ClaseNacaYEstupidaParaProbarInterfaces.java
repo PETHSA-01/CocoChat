@@ -2,6 +2,7 @@ package arranques;
 
 import com.chat.servidor.ManejadorAuth;
 import com.chat.servidor.ManejadorChats;
+import com.chat.servidor.ManejadorGrupos;
 import com.chat.servidor.ServidorSocket;
 import com.chat.servidor.VentanaLog;
 import com.chat.servidor.bd.ConexionBD;
@@ -19,6 +20,7 @@ public class ClaseNacaYEstupidaParaProbarInterfaces {
             ConexionBD.inicializar(log);
             servidor.getDespachador().registrar(new ManejadorAuth());
             servidor.getDespachador().registrar(new ManejadorChats());
+            servidor.getDespachador().registrar(new ManejadorGrupos());
             Runtime.getRuntime().addShutdownHook(new Thread(servidor::detener));
 
             try {

@@ -58,6 +58,31 @@ public class ControladorCliente implements ConexionServidor.Escucha {
         default void alTraerAlFrente() {}
     }
 
+    // =====================================================================
+    //  EQUIPO 3 - Grupos
+    // =====================================================================
+
+    /** Un grupo en el que soy integrante (de GRUPO_LISTA). */
+    public record GrupoResumen(int id, String nombre, String rol) {
+        public boolean soyAdmin() { return "ADMIN".equals(rol); }
+    }
+
+    /** Un integrante aceptado de un grupo (de GRUPO_INTEGRANTES). */
+    public record Integrante(String nombre, String rol, boolean conectado) {
+        public boolean esAdmin() { return "ADMIN".equals(rol); }
+    }
+
+    /** Para la ventana de Integrantes de UN grupo. */
+    public interface ObservadorIntegrantes {
+        /** Llego la lista actualizada de integrantes e invitados pendientes. */
+        void alCargarIntegrantes(String nombreGrupo, List<Integrante> integrantes, List<Usuario> pendientes);
+        /** El servidor rechazo algo (agregar, salir...). La ventana sigue abierta. */
+        void alErrorGrupo(String motivo);
+        /** Ya no estoy en el grupo (sali, se elimino o cerre sesion): la ventana debe cerrarse. */
+        void alCerrarGrupo(String motivo);
+        default void alTraerAlFrente() {}
+    }
+
     private static final DateTimeFormatter HORA = DateTimeFormatter.ofPattern("dd/MM HH:mm");
 
     private static final ControladorCliente INSTANCIA = new ControladorCliente();
@@ -84,6 +109,10 @@ public class ControladorCliente implements ConexionServidor.Escucha {
     // Solo vive en memoria mientras dure la sesion y ambos sigan conectados
     private final Map<String, List<String>> chatsTemporales = new HashMap<>();
     private final Map<String, ObservadorChat> chatsAbiertos = new HashMap<>();
+
+    // Equipo 3
+    private final List<GrupoResumen> grupos = new ArrayList<>();
+    private final Map<Integer, ObservadorIntegrantes> ventanasIntegrantes = new HashMap<>();
 
     private ControladorCliente() {
         conexion.setEscucha(this);
@@ -206,6 +235,7 @@ public class ControladorCliente implements ConexionServidor.Escucha {
         enviarSeguro(Protocolo.AMISTAD_SOLICITUDES, yo);
         enviarSeguro(Protocolo.AMISTAD_ENVIADAS, yo);
         enviarSeguro(Protocolo.PENDIENTES_AMIGO, yo);
+        enviarSeguro(Protocolo.GRUPO_LISTA, yo);   // equipo 3
     }
 
     // =====================================================================
@@ -252,6 +282,66 @@ public class ControladorCliente implements ConexionServidor.Escucha {
         enviarSeguro(Protocolo.AMISTAD_ENVIADAS, yo);
     }
 
+    // =====================================================================
+    //  Acciones hacia el servidor - Equipo 3 (administracion de integrantes)
+    // =====================================================================
+
+    public void pedirGrupos() {
+        if (usuarioActual == null) return;
+        enviarSeguro(Protocolo.GRUPO_LISTA, usuarioActual);
+    }
+
+    public void pedirIntegrantes(int grupoId) {
+        if (usuarioActual == null) return;
+        enviarSeguro(Protocolo.GRUPO_INTEGRANTES, usuarioActual, String.valueOf(grupoId));
+    }
+
+    /** Solo el creador puede; el servidor lo valida de todos modos. */
+    public void agregarAGrupo(int grupoId, String usuario) {
+        if (usuarioActual == null) return;
+        enviarSeguro(Protocolo.GRUPO_AGREGAR, usuarioActual, String.valueOf(grupoId), usuario);
+    }
+
+    public void salirDeGrupo(int grupoId) {
+        if (usuarioActual == null) return;
+        enviarSeguro(Protocolo.GRUPO_SALIR, usuarioActual, String.valueOf(grupoId));
+    }
+
+    public synchronized List<GrupoResumen> getGrupos() {
+        return new ArrayList<>(grupos);
+    }
+
+    /** El grupo si sigo siendo integrante, o null. */
+    public synchronized GrupoResumen getGrupo(int grupoId) {
+        for (GrupoResumen g : grupos) if (g.id() == grupoId) return g;
+        return null;
+    }
+
+    public synchronized void registrarVentanaIntegrantes(int grupoId, ObservadorIntegrantes v) {
+        ventanasIntegrantes.put(grupoId, v);
+    }
+
+    /** Solo la quita si sigue siendo esa misma ventana. */
+    public synchronized void quitarVentanaIntegrantes(int grupoId, ObservadorIntegrantes v) {
+        ventanasIntegrantes.remove(grupoId, v);
+    }
+
+    public synchronized ObservadorIntegrantes getVentanaIntegrantes(int grupoId) {
+        return ventanasIntegrantes.get(grupoId);
+    }
+
+    private synchronized List<ObservadorIntegrantes> ventanasIntegrantesAbiertas() {
+        return new ArrayList<>(ventanasIntegrantes.values());
+    }
+
+    private static int idGrupo(String texto) {
+        try {
+            return Integer.parseInt(texto.trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     /** Cerrar sesion: se borran TODOS los chats temporales y se cierran las ventanas de chat. */
     public void logout() {
         List<ObservadorChat> abiertos;
@@ -262,6 +352,9 @@ public class ControladorCliente implements ConexionServidor.Escucha {
         }
         for (ObservadorChat c : abiertos) {
             c.alSesionTerminada(null);
+        }
+        for (ObservadorIntegrantes v : ventanasIntegrantesAbiertas()) {
+            v.alCerrarGrupo(null);
         }
         if (yo != null && conexion.estaConectado()) {
             try {
@@ -285,6 +378,8 @@ public class ControladorCliente implements ConexionServidor.Escucha {
         noLeidosTemporal.clear();
         chatsTemporales.clear();
         chatsAbiertos.clear();
+        grupos.clear();
+        ventanasIntegrantes.clear();
     }
 
     // =====================================================================
@@ -372,6 +467,9 @@ public class ControladorCliente implements ConexionServidor.Escucha {
             synchronized (this) {
                 teniaSesion = usuarioActual != null;
                 abiertos = new ArrayList<>(chatsAbiertos.values());
+            }
+            for (ObservadorIntegrantes v : ventanasIntegrantesAbiertas()) {
+                v.alCerrarGrupo(null);
             }
             limpiarSesionLocal();
             String motivo = "Se perdio la conexion con el servidor. Los chats temporales se eliminaron.";
@@ -590,6 +688,65 @@ public class ControladorCliente implements ConexionServidor.Escucha {
                 actualizarVista();
                 break;
             }
+            // ---------------- Equipo 3 ----------------
+            case Protocolo.GRUPO_LISTA: {
+                // OK|GRUPO_LISTA|id|nombre|rol|id|nombre|rol...
+                synchronized (this) {
+                    grupos.clear();
+                    for (int i = 1; i + 2 < p.cantidadCampos(); i += 3) {
+                        int id = idGrupo(p.getCampo(i));
+                        if (id > 0) grupos.add(new GrupoResumen(id, p.getCampo(i + 1), p.getCampo(i + 2)));
+                    }
+                }
+                actualizarVista();
+                break;
+            }
+            case Protocolo.GRUPO_INTEGRANTES: {
+                // OK|GRUPO_INTEGRANTES|id|nombre|ana:ADMIN:1,beto:MIEMBRO:0|carla:1
+                int id = idGrupo(campo(p, 1));
+                ObservadorIntegrantes v = getVentanaIntegrantes(id);
+                if (v == null) break;
+                List<Integrante> integrantes = new ArrayList<>();
+                String lista = campo(p, 3);
+                if (!lista.isEmpty()) {
+                    for (String trozo : lista.split(",")) {
+                        String[] d = trozo.split(":");
+                        if (d.length == 3) {
+                            integrantes.add(new Integrante(d[0], d[1], Protocolo.CONECTADO.equals(d[2])));
+                        }
+                    }
+                }
+                v.alCargarIntegrantes(campo(p, 2), integrantes, Protocolo.leerListaUsuarios(campo(p, 4)));
+                break;
+            }
+            case Protocolo.GRUPO_AGREGAR: {
+                // OK|GRUPO_AGREGAR|id|invitado
+                int id = idGrupo(campo(p, 1));
+                String invitado = campo(p, 2);
+                ObservadorIntegrantes v = getVentanaIntegrantes(id);
+                if (v != null) pedirIntegrantes(id);
+                avisar("Invitación enviada", "Se invitó a " + invitado + " al grupo. "
+                        + "Aparecerá como integrante cuando acepte la invitación.", false);
+                break;
+            }
+            case Protocolo.GRUPO_SALIR: {
+                // OK|GRUPO_SALIR|id|nombre|1 (se elimino) o 0
+                int id = idGrupo(campo(p, 1));
+                String nombre = campo(p, 2);
+                boolean eliminado = "1".equals(campo(p, 3));
+                ObservadorIntegrantes v;
+                synchronized (this) {
+                    grupos.removeIf(g -> g.id() == id);
+                    v = ventanasIntegrantes.get(id);
+                }
+                if (v != null) v.alCerrarGrupo(null);
+                actualizarVista();
+                avisar("Saliste del grupo", eliminado
+                        ? "Saliste de \"" + nombre + "\". El grupo quedó con menos de "
+                          + Protocolo.MIN_INTEGRANTES_GRUPO + " personas, así que se eliminó."
+                        : "Saliste del grupo \"" + nombre + "\".", false);
+                break;
+            }
             default:
                 break;
         }
@@ -670,6 +827,26 @@ public class ControladorCliente implements ConexionServidor.Escucha {
                 refrescarAmistades();
                 avisar("Amigos", motivo, true);
                 break;
+            // ---------------- Equipo 3 ----------------
+            case Protocolo.GRUPO_INTEGRANTES:
+            case Protocolo.GRUPO_AGREGAR:
+            case Protocolo.GRUPO_SALIR: {
+                // ERROR|ACCION|motivo|id
+                int id = idGrupo(campo(p, 2));
+                ObservadorIntegrantes v = getVentanaIntegrantes(id);
+                pedirGrupos(); // la lista que veo pudo estar vieja (p. ej. el grupo ya no existe)
+                if (v != null) {
+                    if (Protocolo.GRUPO_AGREGAR.equals(subAccion)) {
+                        v.alErrorGrupo(motivo);
+                    } else {
+                        // si no puedo ver integrantes o salir, ya no estoy en ese grupo
+                        v.alCerrarGrupo(motivo);
+                    }
+                } else {
+                    avisar("Grupos", motivo, true);
+                }
+                break;
+            }
             default:
                 avisar("Aviso", motivo, true);
                 break;
@@ -726,6 +903,46 @@ public class ControladorCliente implements ConexionServidor.Escucha {
                 } else if (!enLinea && habiaChatTemporal) {
                     avisar("Chat temporal eliminado",
                             quien + " salio del sistema. Su chat temporal se elimino.", false);
+                }
+                // Equipo 3: las ventanas de integrantes muestran quien esta conectado
+                List<Integer> gruposAbiertos;
+                synchronized (this) {
+                    gruposAbiertos = new ArrayList<>(ventanasIntegrantes.keySet());
+                }
+                for (Integer idGrupo : gruposAbiertos) pedirIntegrantes(idGrupo);
+                actualizarVista();
+                break;
+            }
+            // ---------------- Equipo 3 ----------------
+            case Protocolo.GRUPO_INVITACION: {
+                // EVENTO|GRUPO_INVITACION|id|nombre|quienInvita
+                // TODO (invitaciones): agregarla a la lista de invitaciones pendientes
+                avisar("Invitación a un grupo", campo(p, 3) + " te invitó al grupo \""
+                        + campo(p, 2) + "\".", false);
+                actualizarVista();
+                break;
+            }
+            case Protocolo.GRUPO_INTEGRANTE: {
+                // EVENTO|GRUPO_INTEGRANTE|id|usuario|INVITADO, ENTRO, RECHAZO o SALIO
+                int id = idGrupo(quien);
+                if (getVentanaIntegrantes(id) != null) pedirIntegrantes(id);
+                break;
+            }
+            case Protocolo.GRUPO_ELIMINADO: {
+                // EVENTO|GRUPO_ELIMINADO|id|nombre|motivo
+                int id = idGrupo(quien);
+                String nombre = campo(p, 2);
+                String motivo = campo(p, 3);
+                ObservadorIntegrantes v;
+                synchronized (this) {
+                    grupos.removeIf(g -> g.id() == id);
+                    v = ventanasIntegrantes.get(id);
+                }
+                String texto = "El grupo \"" + nombre + "\" se eliminó automáticamente.\n" + motivo;
+                if (v != null) {
+                    v.alCerrarGrupo(texto);
+                } else {
+                    avisar("Grupo eliminado", texto, true);
                 }
                 actualizarVista();
                 break;

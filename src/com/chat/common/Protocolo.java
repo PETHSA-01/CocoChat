@@ -89,12 +89,56 @@ public final class Protocolo {
     /** Largo maximo de un mensaje (cliente y servidor validan lo mismo). */
     public static final int MAX_MENSAJE = 500;
 
-    // ---------------- Equipo 3: grupos (borrador, que lo ajusten) ----------------
+    // ---------------- Equipo 3: grupos ----------------
+    // El grupo SIEMPRE se identifica por su id (dos grupos pueden llamarse igual).
+    // Los errores de grupo llevan el id al final: ERROR|ACCION|motivo|id
+    // (la tabla completa esta en bd/LEEME-GRUPOS.txt)
+
+    // --- Creacion e invitaciones (borrador, que lo ajuste quien le toca) ---
     public static final String GRUPO_CREAR = "GRUPO_CREAR";
     public static final String GRUPO_RESPONDER = "GRUPO_RESPONDER";
+    // --- Mensajeria e historial (borrador, que lo ajuste quien le toca) ---
     public static final String GRUPO_MENSAJE = "GRUPO_MENSAJE";
+
+    // --- Lista de mis grupos (comun para todos) ---
+    /** GRUPO_LISTA|usuario -> OK|GRUPO_LISTA|id|nombre|rol|id|nombre|rol... */
+    public static final String GRUPO_LISTA = "GRUPO_LISTA";
+
+    // --- Administracion de integrantes ---
+    /**
+     * GRUPO_INTEGRANTES|usuario|id
+     *   -> OK|GRUPO_INTEGRANTES|id|nombre|ana:ADMIN:1,beto:MIEMBRO:0|carla:1,dani:0
+     *      (integrantes usuario:rol:conectado , invitados pendientes usuario:conectado)
+     */
+    public static final String GRUPO_INTEGRANTES = "GRUPO_INTEGRANTES";
+    /**
+     * GRUPO_AGREGAR|usuario|id|invitado   (solo el creador del grupo)
+     *   -> OK|GRUPO_AGREGAR|id|invitado
+     * Al invitado: EVENTO|GRUPO_INVITACION|id|nombre|quienInvita
+     */
     public static final String GRUPO_AGREGAR = "GRUPO_AGREGAR";
+    /**
+     * GRUPO_SALIR|usuario|id
+     *   -> OK|GRUPO_SALIR|id|nombre|1 si el grupo se elimino por quedar con menos de 3, 0 si sigue
+     */
     public static final String GRUPO_SALIR = "GRUPO_SALIR";
+
+    // Eventos de grupo
+    /** EVENTO|GRUPO_INVITACION|id|nombre|quienInvita */
+    public static final String GRUPO_INVITACION = "GRUPO_INVITACION";
+    /** EVENTO|GRUPO_INTEGRANTE|id|usuario|INVITADO, ENTRO, RECHAZO o SALIO */
+    public static final String GRUPO_INTEGRANTE = "GRUPO_INTEGRANTE";
+    /** EVENTO|GRUPO_ELIMINADO|id|nombre|motivo */
+    public static final String GRUPO_ELIMINADO = "GRUPO_ELIMINADO";
+
+    // Valores del 4o campo de EVENTO|GRUPO_INTEGRANTE
+    public static final String INVITADO = "INVITADO";
+    public static final String ENTRO = "ENTRO";
+    public static final String RECHAZO = "RECHAZO";
+    public static final String SALIO = "SALIO";
+
+    /** Regla del profe: un grupo necesita minimo 3 personas (las invitaciones pendientes cuentan). */
+    public static final int MIN_INTEGRANTES_GRUPO = 3;
 
     // ---------------- Valores que se repiten en los campos ----------------
     public static final String TEMPORAL = "TEMPORAL";
