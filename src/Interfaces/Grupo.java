@@ -1,23 +1,55 @@
 package Interfaces;
 
+import com.chat.cliente.ControladorCliente;
+import com.chat.cliente.ControladorCliente.GrupoResumen;
 import static Interfaces.Inicio.color;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.swing.JComponent;
+import javax.swing.JOptionPane;
 
+/**
+ * Seccion «Grupos» (Opcion 3 del profe) - EQUIPO 3.
+ *
+ * Muestra los grupos en los que soy integrante. Al hacer clic en uno:
+ *   - Abrir chat ......... TODO (mensajeria grupal e historial)
+ *   - Integrantes ........ ver integrantes, agregar (solo el creador) y salir
+ *
+ * TODO (creacion e invitaciones): boton "Crear grupo" e "Invitaciones (n)",
+ * igual que la barra de Amigos.
+ */
 public class Grupo extends VentanaBase {
 
     private final List<ItemLista> grupos = new ArrayList<>();
+    /** Que grupo es cada card (dos grupos pueden llamarse igual, por eso no se busca por nombre). */
+    private final Map<ItemLista, GrupoResumen> grupoDeCard = new IdentityHashMap<>();
 
     public Grupo() {
         super(Seccion.GRUPOS);
-        // Card de prueba: bórrala cuando conectes la base de datos
-        grupos.add(new ItemLista("Meow", false));
+        cargarDesdeControlador();
         iniciar();
+        ControladorCliente.getInstancia().pedirGrupos();
     }
 
-    /** Reemplaza las cards por las que vengan de la base de datos. */
+    private void cargarDesdeControlador() {
+        grupos.clear();
+        grupoDeCard.clear();
+        for (GrupoResumen g : ControladorCliente.getInstancia().getGrupos()) {
+            ItemLista item = new ItemLista(g.nombre(), false);
+            grupos.add(item);
+            grupoDeCard.put(item, g);
+        }
+    }
+
+    @Override
+    public void alActualizarListas() {
+        cargarDesdeControlador();
+        reconstruir();
+    }
+
     public void setGrupos(List<ItemLista> lista) {
         grupos.clear();
         grupos.addAll(lista);
@@ -25,12 +57,39 @@ public class Grupo extends VentanaBase {
     }
 
     @Override protected JComponent crearContenido() {
-        if (grupos.isEmpty()) return mensajeVacio("No hay grupos");
+        if (grupos.isEmpty()) return mensajeVacio("Aún no perteneces a ningún grupo");
         return apilar(List.of(
             seccion("Grupos", color("seccion.activa"), grupos, TipoAvatar.GRUPO, false)));
     }
 
     @Override protected void alSeleccionar(ItemLista item) {
-        // TODO: abrir el chat del grupo item.nombre()
+        GrupoResumen g = grupoDeCard.get(item);
+        if (g == null) return;
+        ControladorCliente ctrl = ControladorCliente.getInstancia();
+        if (ctrl.getGrupo(g.id()) == null) {
+            JOptionPane.showMessageDialog(this, "Ya no estás en el grupo \"" + g.nombre() + "\".",
+                    "Grupos", JOptionPane.WARNING_MESSAGE);
+            alActualizarListas();
+            return;
+        }
+
+        String[] opciones = {"Abrir chat", "Integrantes", "Cerrar"};
+        int op = JOptionPane.showOptionDialog(
+                this,
+                "Grupo: " + g.nombre() + (g.soyAdmin() ? "\nEres el creador de este grupo." : ""),
+                "Grupo " + g.nombre(),
+                JOptionPane.DEFAULT_OPTION,
+                JOptionPane.QUESTION_MESSAGE,
+                null,
+                opciones,
+                opciones[0]);
+
+        if (op == 0) {
+            // TODO (mensajeria grupal): abrir la ventana de chat del grupo g.id()
+            JOptionPane.showMessageDialog(this, "El chat de grupo todavía no está disponible.",
+                    "Grupos", JOptionPane.INFORMATION_MESSAGE);
+        } else if (op == 1) {
+            VentanaIntegrantes.abrir(g.id(), g.nombre());
+        }
     }
 }

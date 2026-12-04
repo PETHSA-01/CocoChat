@@ -186,6 +186,30 @@ public class Despachador {
                             + " de que leyo los mensajes de " + p.getCampo(1);
                 }
                 break;
+            // ---------------- Equipo 3: grupos ----------------
+            case Protocolo.GRUPO_LISTA:
+                if (p.tieneCampos(1)) {
+                    return "Recibi una peticion de la lista de grupos de " + p.getCampo(0);
+                }
+                break;
+            case Protocolo.GRUPO_INTEGRANTES:
+                if (p.tieneCampos(2)) {
+                    return "Recibi una peticion de " + p.getCampo(0)
+                            + " para ver los integrantes del grupo " + p.getCampo(1);
+                }
+                break;
+            case Protocolo.GRUPO_AGREGAR:
+                if (p.tieneCampos(3)) {
+                    return "Recibi una peticion de " + p.getCampo(0)
+                            + " para agregar a " + p.getCampo(2) + " al grupo " + p.getCampo(1);
+                }
+                break;
+            case Protocolo.GRUPO_SALIR:
+                if (p.tieneCampos(2)) {
+                    return "Recibi una peticion de " + p.getCampo(0)
+                            + " para salir del grupo " + p.getCampo(1);
+                }
+                break;
             default:
                 break;
         }

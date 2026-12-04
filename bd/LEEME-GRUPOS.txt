@@ -1,0 +1,118 @@
+EQUIPO 3 - GRUPOS (lo que ya esta listo y lo que les toca)
+
+YA ESTA LISTO (base de datos)
+- bd/cocochat.sql                               Script completo de los 3 equipos (MySQL 8 y XAMPP)
+- bd/datos-prueba.sql                           ana, beto, carla, dani + un grupo "Equipo 3" de ejemplo
+- src/com/chat/servidor/bd/GrupoDAO.java        Todo el SQL de grupos (ya probado)
+- src/com/chat/servidor/bd/ConexionBD.java      Ya crea las 3 tablas de grupos al arrancar el servidor
+- src/com/chat/servidor/pruebas/PruebaGruposBD.java   Prueba automatica de GrupoDAO (30 pruebas)
+
+TABLAS
+grupos          id, nombre (max 50), creador, fecha
+grupo_miembros  grupo_id + usuario (llave doble), rol ADMIN/MIEMBRO,
+                estado PENDIENTE (invitado) / ACEPTADA (integrante),
+                invitado_por, ultimo_leido (id del ultimo mensaje que vio), fecha
+mensajes_grupo  id, grupo_id, emisor, contenido, fecha
+
+- Invitaciones e integrantes viven en la MISMA tabla (cambia el estado).
+- Rechazar invitacion, salir o ser expulsado BORRA el renglon.
+- Borrar un grupo (DELETE FROM grupos) borra solos sus integrantes,
+  invitaciones y mensajes (ON DELETE CASCADE). Eso es la "eliminacion
+  automatica": ustedes solo deciden CUANDO llamar a eliminarGrupo(id).
+
+METODOS DE GrupoDAO
+Crear / eliminar   crearGrupo(nombre, creador, invitados) -> id
+                   eliminarGrupo(id), existeGrupo(id), nombreGrupo(id)
+Invitaciones       invitar(id, usuario, quienInvita)   false si ya estaba
+                   aceptarInvitacion(id, usuario), borrarInvitacion(id, usuario)
+                   listarInvitaciones(usuario), listarInvitadosPendientes(id), tieneInvitacion(id, usuario)
+Integrantes        esIntegrante, esAdmin, listarIntegrantes(id) -> {nombre: rol}
+                   contarIntegrantes(id), contarAdmins(id)
+                   quitarIntegrante(id, usuario), cambiarRol(id, usuario, ADMIN|MIEMBRO)
+                   listarGruposDe(usuario)
+Mensajes           guardarMensaje(id, emisor, texto) -> idMensaje
+                   historial(id)  (hora con formato dd/mm HH:mm, igual que el equipo 2)
+                   marcarLeido(id, usuario), pendientesPorGrupo(usuario) -> {idGrupo: cantidad}
+
+LES TOCA A USTEDES (servidor)
+1. Confirmar con el profe las REGLAS (minimo de integrantes para crear o
+   mantener el grupo, que pasa si sale el ultimo admin, quien puede invitar
+   o expulsar, si un invitado nuevo ve el historial viejo...). Escribirlas
+   aqui abajo para que todos las conozcan.
+2. Crear src/com/chat/servidor/ManejadorGrupos.java (implements ManejadorAccion),
+   copiando la forma de ManejadorChats: validar TODO en el servidor, usar
+   cliente.getUsuario() (nunca confiar en el usuario que manda el cliente),
+   y mandar EVENTO a los integrantes conectados con cliente.getClientes().enviarA(...).
+3. Quitar el // de esta linea en ServidorSocket.main:
+       // servidor.getDespachador().registrar(new ManejadorGrupos());   // equipo 3
+4. Agregar sus acciones en Protocolo.java (seccion "Equipo 3") y, si quieren
+   mensajes bonitos en el log, sus "case" en Despachador.describir(...).
+5. Mismo largo maximo de mensaje que el equipo 2: Protocolo.MAX_MENSAJE (500).
+
+LES TOCA A USTEDES (cliente)
+- src/Interfaces/Grupo.java ya existe (tiene una card de prueba "Meow" y un
+  TODO para abrir el chat). VentanaChat.java del equipo 2 se puede reutilizar
+  o copiar para el chat del grupo.
+- ControladorCliente.java (equipo 2) es donde el cliente guarda sus listas;
+  ahi pueden agregar la de grupos.
+
+PROTOCOLO - PROPUESTA (ajustenla; en Protocolo.java hoy solo hay un borrador)
+El grupo se identifica por su id (dos grupos pueden llamarse igual).
+GRUPO_CREAR|usuario|nombre|ana,beto        OK|GRUPO_CREAR|id|nombre
+GRUPO_AGREGAR|usuario|id|invitado          OK|GRUPO_AGREGAR|id|invitado
+GRUPO_RESPONDER|usuario|id|ACEPTA o RECHAZA   OK|GRUPO_RESPONDER|id|decision
+GRUPO_SALIR|usuario|id                     OK|GRUPO_SALIR|id
+GRUPO_MENSAJE|usuario|id|texto             OK|GRUPO_MENSAJE|id|texto
+   A los integrantes conectados: GRUPO_MENSAJE|emisor|id|texto
+Posibles nuevas: GRUPO_LISTA, GRUPO_INVITACIONES, GRUPO_INTEGRANTES,
+   GRUPO_HISTORIAL, GRUPO_LEIDO, GRUPO_PENDIENTES, GRUPO_EXPULSAR, GRUPO_ROL
+Eventos sugeridos: EVENTO|GRUPO_INVITACION|id|nombre|quien
+                   EVENTO|GRUPO_INTEGRANTE|id|usuario|ENTRO o SALIO
+                   EVENTO|GRUPO_ELIMINADO|id
+Errores como siempre: ERROR|ACCION|motivo
+
+REGLAS CONFIRMADAS CON EL PROFE (de lo que dijo en clase)
+- Minimo 3 personas por grupo. Las invitaciones pendientes CUENTAN como persona
+  (creador + 2 invitaciones = 3, ya existe el grupo).
+- El grupo se crea por invitacion.
+- Si alguien rechaza (o sale) y el grupo queda con menos de 3, el sistema lo
+  BORRA solo, sin pedir permiso; solo avisa. Nadie puede evitarlo.
+- Si quedan 3 o mas (contando pendientes) no pasa nada.
+- Cualquiera se puede salir del grupo.
+- Solo el que creo el grupo (el admin) puede agregar gente.
+- Si el admin se sale, el grupo se borra para todos.
+- Quien entra (acepta) ve TODO el historial desde la creacion del grupo.
+- Expulsar y cambiar roles: el profe NO lo pidio, no se hizo.
+
+YA ESTA HECHO EN ManejadorGrupos (servidor) - administracion de integrantes
+- Estructura completa del archivo con una seccion por persona y TODOs.
+- GRUPO_LISTA, GRUPO_INTEGRANTES, GRUPO_AGREGAR, GRUPO_SALIR (protocolo abajo).
+- revisarMinimo(id, nombre, causa, cliente): la eliminacion automatica.
+  Quien haga GRUPO_RESPONDER la llama despues de borrar una invitacion rechazada.
+- avisarGrupo(id, cadena, excepto, conectados): manda algo a los integrantes conectados.
+- Prueba: src/com/chat/servidor/pruebas/PruebaGrupos.java (47 pruebas por sockets).
+
+YA ESTA HECHO EN EL CLIENTE
+- ControladorCliente: lista de grupos (getGrupos), pedirIntegrantes, agregarAGrupo,
+  salirDeGrupo y los OK / ERROR / EVENTO de grupos.
+- Interfaces/Grupo.java: cards con los grupos reales; al hacer clic: Abrir chat (TODO) o Integrantes.
+- Interfaces/VentanaIntegrantes.java: integrantes (rol y conectado), invitaciones
+  pendientes, Agregar (solo el creador) y Salir. Se actualiza sola.
+
+PROTOCOLO YA IMPLEMENTADO (errores: ERROR|ACCION|motivo|id)
+GRUPO_LISTA|usuario                  OK|GRUPO_LISTA|id|nombre|rol|id|nombre|rol...
+GRUPO_INTEGRANTES|usuario|id         OK|GRUPO_INTEGRANTES|id|nombre|ana:ADMIN:1,beto:MIEMBRO:0|carla:1
+                                     (integrantes usuario:rol:conectado | pendientes usuario:conectado)
+GRUPO_AGREGAR|usuario|id|invitado    OK|GRUPO_AGREGAR|id|invitado
+   Al invitado:            EVENTO|GRUPO_INVITACION|id|nombre|quienInvita
+   A los demas integrantes: EVENTO|GRUPO_INTEGRANTE|id|invitado|INVITADO
+GRUPO_SALIR|usuario|id               OK|GRUPO_SALIR|id|nombre|1 (se elimino: salio el admin o quedaron <3) o 0 (sigue)
+   A los demas integrantes: EVENTO|GRUPO_INTEGRANTE|id|usuario|SALIO
+   Si se elimino, a todos (integrantes e invitados): EVENTO|GRUPO_ELIMINADO|id|nombre|motivo
+
+PARA QUE LA VENTANA DE INTEGRANTES SE ACTUALICE CON SU PARTE
+- Al aceptar una invitacion manden a los integrantes:  EVENTO|GRUPO_INTEGRANTE|id|usuario|ENTRO
+- Al rechazar:                                          EVENTO|GRUPO_INTEGRANTE|id|usuario|RECHAZO
+  (y luego revisarMinimo). El cliente ya escucha esos eventos.
+- Despues de crear un grupo o aceptar una invitacion, llamen
+  ControladorCliente.getInstancia().pedirGrupos() para que aparezca en la seccion Grupos.
